@@ -109,7 +109,10 @@ public sealed class AudioSessionWatcher : IDisposable
 
     private void SubscribeExisting(AudioSessionManager manager)
     {
-        var sessions = manager.Sessions;
+        // NAudio leaves Sessions null if the endpoint cannot supply IAudioSessionManager2.
+        // Report the failure so the tray keeps polling and retries registration.
+        var sessions = manager.Sessions
+            ?? throw new InvalidOperationException("The selected output could not provide an audio session collection.");
         // Reading Count also primes Windows session-created notification delivery.
         var count = sessions.Count;
         for (var index = 0; index < count; index++)

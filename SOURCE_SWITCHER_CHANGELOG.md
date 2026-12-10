@@ -1,5 +1,10 @@
 # Source Switcher changelog
 
+## v1.4.2
+
+- Fixed crashes when Apple Music's Windows media session changes or disappears.
+- Fixed a crash when Windows temporarily cannot supply the selected output's audio session collection. Source Switcher keeps polling and retries event registration.
+
 ## v1.4.1
 
 - Added **Start with Windows** to the tray icon's right-click menu. Its checkmark reads the actual login task state; changing it takes effect for the current Windows user and starts the app minimized. Existing task permissions are preserved.

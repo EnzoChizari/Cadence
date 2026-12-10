@@ -44,9 +44,12 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
     private readonly TimeSpan _sessionLossDebounce;
     private readonly bool _readArtwork;
     private readonly CancellationTokenSource _repollCts = new();
+    private readonly object _sessionLifecycleSync = new();
     private readonly object _sessionStateSync = new();
+    private readonly object _placeholderSync = new();
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
-    private GlobalSystemMediaTransportControlsSession? _attachedSession;
+    private volatile GlobalSystemMediaTransportControlsSession? _attachedSession;
+    private bool _disposed;
     private string? _lastTrackKey;
     private CancellationTokenSource? _placeholderPublishCts;
     private CancellationTokenSource? _sessionLossCts;
@@ -77,9 +80,23 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        CancellationToken repollToken;
         try
         {
-            _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            lock (_sessionLifecycleSync)
+            {
+                if (_disposed || _manager is not null || manager is null) return;
+                manager.SessionsChanged += OnSessionsChanged;
+                try { manager.CurrentSessionChanged += OnCurrentSessionChanged; }
+                catch
+                {
+                    TryUnsubscribe(() => manager.SessionsChanged -= OnSessionsChanged);
+                    throw;
+                }
+                _manager = manager;
+                repollToken = _repollCts.Token;
+            }
         }
         catch (Exception ex)
         {
@@ -89,10 +106,8 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
             return;
         }
 
-        _manager.SessionsChanged += OnSessionsChanged;
-        _manager.CurrentSessionChanged += OnCurrentSessionChanged;
         await RefreshAttachedSessionAsync();
-        _ = RepollWhileUnattachedAsync(_repollCts.Token);
+        _ = RepollWhileUnattachedAsync(repollToken);
         _logger.Info("Apple Music track source started.");
     }
 
@@ -121,18 +136,25 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        _repollCts.Cancel();
-        _repollCts.Dispose();
-        CancelSessionLossDebounce();
-        CancelPlaceholderPublish();
-        await DetachSessionAsync();
-        if (_manager is not null)
+        lock (_sessionLifecycleSync)
         {
-            _manager.SessionsChanged -= OnSessionsChanged;
-            _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+            if (_disposed) return ValueTask.CompletedTask;
+            _disposed = true;
+            _repollCts.Cancel();
+            _repollCts.Dispose();
+            CancelSessionLossDebounce();
+            CancelPlaceholderPublish();
+            DetachSession();
+            if (_manager is { } manager)
+            {
+                _manager = null;
+                TryUnsubscribe(() => manager.SessionsChanged -= OnSessionsChanged);
+                TryUnsubscribe(() => manager.CurrentSessionChanged -= OnCurrentSessionChanged);
+            }
         }
+        return ValueTask.CompletedTask;
     }
 
     public MediaTransportState GetPlaybackState()
@@ -390,83 +412,99 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
 
     private async Task RefreshAttachedSessionAsync()
     {
-        if (_manager is null)
+        try
         {
-            return;
+            GlobalSystemMediaTransportControlsSession? candidate;
+            // Windows can notify both callbacks while the loss timer or disposal is
+            // detaching the same session. Serialize the subscription changes.
+            lock (_sessionLifecycleSync)
+            {
+                if (_manager is not { } manager) return;
+
+                var sessions = manager.GetSessions().ToList();
+                _logger.Info(
+                    $"GSMTC sessions visible: {sessions.Count}. " +
+                    $"{string.Join(", ", sessions.Select(session => session.SourceAppUserModelId))}");
+
+                candidate = SelectPreferredSession(sessions, manager.GetCurrentSession(), _attachedSession);
+                if (candidate is not null) CancelSessionLossDebounce();
+                if (ReferenceEquals(candidate, _attachedSession)) return;
+                if (candidate is null)
+                {
+                    BeginSessionLossDebounce();
+                    return;
+                }
+
+                DetachSession();
+                _logger.Info($"Attaching Apple Music session {candidate.SourceAppUserModelId}. lastTrack={_lastTrackKey ?? "none"}.");
+                candidate.MediaPropertiesChanged += OnMediaPropertiesChanged;
+                try { candidate.PlaybackInfoChanged += OnPlaybackInfoChanged; }
+                catch
+                {
+                    TryUnsubscribe(() => candidate.MediaPropertiesChanged -= OnMediaPropertiesChanged);
+                    throw;
+                }
+
+                _attachedSession = candidate;
+            }
+
+            await RefreshSessionFromPropertiesAsync(candidate, "session-attached", publishTrackSnapshot: true);
         }
-
-        var sessions = _manager.GetSessions().ToList();
-        _logger.Info(
-            $"GSMTC sessions visible: {sessions.Count}. " +
-            $"{string.Join(", ", sessions.Select(session => session.SourceAppUserModelId))}");
-
-        var candidate = SelectPreferredSession(sessions, _manager.GetCurrentSession(), _attachedSession);
-
-        if (candidate is not null)
+        catch (Exception ex)
         {
-            CancelSessionLossDebounce();
+            _logger.Error("Failed to refresh Apple Music session subscriptions.", ex);
         }
-
-        if (ReferenceEquals(candidate, _attachedSession))
-        {
-            return;
-        }
-
-        if (candidate is null)
-        {
-            BeginSessionLossDebounce();
-            return;
-        }
-
-        await DetachSessionAsync();
-        _attachedSession = candidate;
-        _logger.Info($"Attaching Apple Music session {candidate.SourceAppUserModelId}. lastTrack={_lastTrackKey ?? "none"}.");
-        _attachedSession.MediaPropertiesChanged += OnMediaPropertiesChanged;
-        _attachedSession.PlaybackInfoChanged += OnPlaybackInfoChanged;
-        await RefreshSessionFromPropertiesAsync(_attachedSession, "session-attached", publishTrackSnapshot: true);
     }
 
-    private Task DetachSessionAsync()
+    // Called with the lifecycle lock held.
+    private void DetachSession()
     {
-        if (_attachedSession is not null)
+        var session = _attachedSession;
+        _attachedSession = null;
+        if (session is not null)
         {
-            _logger.Info($"Detaching Apple Music session {_attachedSession.SourceAppUserModelId}. lastTrack={_lastTrackKey ?? "none"}.");
-            _attachedSession.MediaPropertiesChanged -= OnMediaPropertiesChanged;
-            _attachedSession.PlaybackInfoChanged -= OnPlaybackInfoChanged;
+            _logger.Info($"Detaching Apple Music session. lastTrack={_lastTrackKey ?? "none"}.");
+            TryUnsubscribe(() => session.MediaPropertiesChanged -= OnMediaPropertiesChanged);
+            TryUnsubscribe(() => session.PlaybackInfoChanged -= OnPlaybackInfoChanged);
         }
 
-        _attachedSession = null;
         UpdateSessionState(MediaSessionSnapshot.CreateUnavailable(), MediaArtworkSnapshot.CreateUnavailable());
-        return Task.CompletedTask;
+    }
+
+    private void TryUnsubscribe(Action unsubscribe)
+    {
+        try { unsubscribe(); }
+        catch (Exception ex) { _logger.Warn($"Failed to remove an Apple Music session subscription: {ex.Message}"); }
     }
 
     private async void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
     {
-        _logger.Info($"Apple Music media-properties callback received from {sender.SourceAppUserModelId}.");
-        await RefreshSessionFromPropertiesAsync(sender, "media-properties", publishTrackSnapshot: true);
+        await RefreshFromNotificationAsync(sender, "media-properties");
     }
 
     private async void OnPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
     {
-        GlobalSystemMediaTransportControlsSessionPlaybackStatus status;
+        await RefreshFromNotificationAsync(sender, "playback-playing", playbackChange: true);
+    }
+
+    private async Task RefreshFromNotificationAsync(
+        GlobalSystemMediaTransportControlsSession session, string reason, bool playbackChange = false)
+    {
+        if (!ReferenceEquals(session, _attachedSession)) return;
         try
         {
-            status = sender.GetPlaybackInfo().PlaybackStatus;
-        }
-        catch
-        {
-            UpdateSessionFromPlaybackInfo(sender);
-            return;
-        }
+            if (playbackChange && session.GetPlaybackInfo()?.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+            {
+                UpdateSessionFromPlaybackInfo(session);
+                return;
+            }
 
-        if (status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
-        {
-            _logger.Info($"Apple Music playback-playing callback received from {sender.SourceAppUserModelId}.");
-            await RefreshSessionFromPropertiesAsync(sender, "playback-playing", publishTrackSnapshot: true);
-            return;
+            await RefreshSessionFromPropertiesAsync(session, reason, publishTrackSnapshot: true);
         }
-
-        UpdateSessionFromPlaybackInfo(sender);
+        catch (Exception ex)
+        {
+            _logger.Error($"Failed to handle Apple Music notification ({reason}).", ex);
+        }
     }
 
     private async Task<bool> RefreshSessionFromPropertiesAsync(
@@ -492,7 +530,7 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(session, _attachedSession)) return false;
+        if (properties is null || !ReferenceEquals(session, _attachedSession)) return false;
 
         var snapshot = BuildTrackSnapshot(session, properties, reason);
         snapshot = NormalizeSnapshot(snapshot);
@@ -508,6 +546,7 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
             return false;
         }
 
+        if (playbackInfo is null) return false;
         var sessionSnapshot = BuildSessionSnapshot(session, snapshot, playbackInfo, MediaArtworkSnapshot.CreateUnavailable());
         _ = ProcessResolvedSnapshotAsync(
             snapshot,
@@ -655,6 +694,7 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
 
     private void UpdateSessionFromPlaybackInfo(GlobalSystemMediaTransportControlsSession session)
     {
+        if (!ReferenceEquals(session, _attachedSession)) return;
         try
         {
             var playbackInfo = session.GetPlaybackInfo();
@@ -737,10 +777,13 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
 
     private void SchedulePlaceholderPublish(TrackSnapshot snapshot, long generation)
     {
-        CancelPlaceholderPublish();
-
-        var cts = new CancellationTokenSource();
-        _placeholderPublishCts = cts;
+        CancellationTokenSource cts;
+        lock (_placeholderSync)
+        {
+            _placeholderPublishCts?.Cancel();
+            cts = new CancellationTokenSource();
+            _placeholderPublishCts = cts;
+        }
         _logger.Info($"Deferring placeholder Apple Music snapshot: {snapshot.Title} ({snapshot.DetectionReason}).", CreateSnapshotCorrelation(generation, snapshot));
         _ = PublishPlaceholderAfterDelayAsync(snapshot, generation, cts);
     }
@@ -763,12 +806,11 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
         }
         finally
         {
-            if (ReferenceEquals(_placeholderPublishCts, cts))
+            lock (_placeholderSync)
             {
-                _placeholderPublishCts = null;
+                if (ReferenceEquals(_placeholderPublishCts, cts)) _placeholderPublishCts = null;
+                cts.Dispose();
             }
-
-            cts.Dispose();
         }
     }
 
@@ -790,34 +832,33 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
         try
         {
             await Task.Delay(_sessionLossDebounce, cts.Token);
-            if (_manager is null)
+            lock (_sessionLifecycleSync)
             {
-                return;
+                if (cts.IsCancellationRequested || _manager is not { } manager) return;
+                if (!manager.GetSessions().Any(session => IsAppleMusicSessionId(session.SourceAppUserModelId)))
+                {
+                    DetachSession();
+                    _logger.Warn("Apple Music session was not found after debounce.");
+                    return;
+                }
             }
 
-            var candidate = _manager.GetSessions()
-                .FirstOrDefault(session => IsAppleMusicSessionId(session.SourceAppUserModelId));
-
-            if (candidate is not null)
-            {
-                await RefreshAttachedSessionAsync();
-                return;
-            }
-
-            await DetachSessionAsync();
-            _logger.Warn("Apple Music session was not found after debounce.");
+            await RefreshAttachedSessionAsync();
         }
         catch (OperationCanceledException)
         {
         }
+        catch (Exception ex)
+        {
+            _logger.Error("Failed to check for the Apple Music session after debounce.", ex);
+        }
         finally
         {
-            if (ReferenceEquals(_sessionLossCts, cts))
+            lock (_sessionLifecycleSync)
             {
-                _sessionLossCts = null;
+                if (ReferenceEquals(_sessionLossCts, cts)) _sessionLossCts = null;
+                cts.Dispose();
             }
-
-            cts.Dispose();
         }
     }
 
@@ -828,7 +869,7 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
 
     private void CancelPlaceholderPublish()
     {
-        _placeholderPublishCts?.Cancel();
+        lock (_placeholderSync) _placeholderPublishCts?.Cancel();
     }
 
     private void PublishSnapshot(TrackSnapshot snapshot, string reason)
@@ -987,19 +1028,17 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
 
     internal GlobalSystemMediaTransportControlsSession? GetPreferredCommandSession()
     {
-        var manager = _manager;
-        if (manager is null)
+        lock (_sessionLifecycleSync)
         {
-            return _attachedSession;
-        }
-
-        try
-        {
-            return SelectPreferredSession(manager.GetSessions(), manager.GetCurrentSession(), _attachedSession) ?? _attachedSession;
-        }
-        catch
-        {
-            return _attachedSession;
+            if (_manager is not { } manager) return _attachedSession;
+            try
+            {
+                return SelectPreferredSession(manager.GetSessions(), manager.GetCurrentSession(), _attachedSession) ?? _attachedSession;
+            }
+            catch
+            {
+                return _attachedSession;
+            }
         }
     }
 

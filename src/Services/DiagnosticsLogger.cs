@@ -132,6 +132,10 @@ public sealed class DiagnosticsLogger
                 using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 writer.WriteLine(line);
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Keep recent entries available when the on-disk log cannot be written.
+            }
             finally
             {
                 ReleaseWriteMutex();
