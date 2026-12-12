@@ -20,6 +20,79 @@ public sealed class SourcePrioritySwitchPolicyTests
         => policy.Update(settings, playing.Select(Live).ToArray(),
             playing.ToDictionary(key => key, _ => FavoritePlaybackState.Playing), TimeSpan.FromMilliseconds(milliseconds));
 
+    [Fact]
+    public void ShortWindowsSoundsCannotCombineAcrossSeparateSessions()
+    {
+        const string shell = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+        var settings = Settings(Other);
+        var policy = new SourcePrioritySwitchPolicy();
+        var media = new Dictionary<string, FavoritePlaybackState>();
+        var activity = new Dictionary<string, FavoritePlaybackState> { [shell] = FavoritePlaybackState.Playing };
+        FavoriteAutoSwitchDecision Observe(int ms, string token) => policy.Update(settings,
+            [Live(shell) with { SessionToken = token }], activity, TimeSpan.FromMilliseconds(ms), mediaPlayback: media);
+
+        Assert.Equal(TimeSpan.FromSeconds(2), Observe(0, "alert").RetryAfter);
+        Assert.Null(Observe(500, "alert").TargetSourceKey);
+        Assert.Null(Observe(1800, "new").TargetSourceKey);
+        Assert.Null(Observe(2000, "new").TargetSourceKey);
+        Assert.Null(policy.Update(settings, [], activity, TimeSpan.FromMilliseconds(2010), mediaPlayback: media).TargetSourceKey);
+        Assert.False(policy.HasPendingHandoff);
+        Assert.Null(Observe(2500, "new").TargetSourceKey);
+        Assert.Null(Observe(4499, "new").TargetSourceKey);
+        Assert.Equal(shell.ToUpperInvariant(), Observe(4500, "new").TargetSourceKey);
+    }
+
+    [Theory]
+    [InlineData(Favorite, true)]
+    [InlineData(Pin, true)]
+    [InlineData(Regular, false)]
+    public void SavedPriorityOrDisabledFilterKeepsFastHandoff(string app, bool filter)
+    {
+        var settings = Settings(Other);
+        settings.FilterBriefSounds = filter;
+        var policy = new SourcePrioritySwitchPolicy();
+        var activity = new Dictionary<string, FavoritePlaybackState> { [app] = FavoritePlaybackState.Playing };
+        var media = new Dictionary<string, FavoritePlaybackState>();
+        Assert.Equal(TimeSpan.FromMilliseconds(500), policy.Update(settings, [Live(app)], activity, TimeSpan.Zero,
+            mediaPlayback: media).RetryAfter);
+        Assert.Equal(app, policy.Update(settings, [Live(app)], activity, TimeSpan.FromMilliseconds(500),
+            mediaPlayback: media).TargetSourceKey);
+    }
+
+    [Fact]
+    public void ConfirmedPlayerWinsOverNewSessionActivityButCannotDisplaceAnActivePeer()
+    {
+        var settings = Settings(Other);
+        var policy = new SourcePrioritySwitchPolicy();
+        const string alert = @"C:\APPS\ALERT.EXE";
+        var activity = new Dictionary<string, FavoritePlaybackState>
+        {
+            [alert] = FavoritePlaybackState.Playing, [Regular] = FavoritePlaybackState.Playing
+        };
+        var media = new Dictionary<string, FavoritePlaybackState> { [Regular] = FavoritePlaybackState.Playing };
+        FavoriteAutoSwitchDecision Observe(int ms) => policy.Update(settings, [Live(alert), Live(Regular)], activity,
+            TimeSpan.FromMilliseconds(ms), mediaPlayback: media);
+        Assert.Null(Observe(0).TargetSourceKey);
+        Assert.Equal(Regular, Observe(500).TargetSourceKey);
+        settings.SelectMaster(alert, "Already playing");
+        Assert.Null(Observe(600).TargetSourceKey);
+        Assert.Null(Observe(4100).TargetSourceKey);
+    }
+
+    [Fact]
+    public void ConflictingPlaybackAliasesCannotSelectAnApp()
+    {
+        var settings = Settings(Other);
+        var policy = new SourcePrioritySwitchPolicy();
+        var states = new Dictionary<string, FavoritePlaybackState>
+        {
+            [Regular] = FavoritePlaybackState.Playing,
+            [Regular.Replace('\\', '/')] = FavoritePlaybackState.NotPlaying
+        };
+        Assert.Null(policy.Update(settings, [Live(Regular)], states, TimeSpan.Zero).RetryAfter);
+        Assert.Null(policy.Update(settings, [Live(Regular)], states, TimeSpan.FromSeconds(3)).TargetSourceKey);
+    }
+
     [Theory]
     [InlineData(Apple, 0)]
     [InlineData(Apple, 1)]

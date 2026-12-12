@@ -79,8 +79,11 @@ public sealed class FavoritePlaybackSnapshot
     /// A potentially associated but uncertain media session never falls back to that weaker signal.
     /// </summary>
     public IReadOnlyDictionary<string, FavoritePlaybackState> ResolveForFavorites(IReadOnlyList<PlatformAudioSource> sources)
+        => ResolveForFavorites(sources, Resolve(sources));
+
+    internal IReadOnlyDictionary<string, FavoritePlaybackState> ResolveForFavorites(
+        IReadOnlyList<PlatformAudioSource> sources, IReadOnlyDictionary<string, FavoritePlaybackState> resolved)
     {
-        var resolved = Resolve(sources);
         var result = new Dictionary<string, FavoritePlaybackState>(resolved, StringComparer.OrdinalIgnoreCase);
         foreach (var app in sources.GroupBy(source => source.Identity, StringComparer.OrdinalIgnoreCase))
         {
@@ -134,6 +137,7 @@ public sealed class FavoritePlaybackMonitor : IAsyncDisposable
     private Task? _disposeTask;
     private long _version;
     private bool _refreshRequested;
+    private bool _retryNeeded;
     private bool _disposed;
 
     public FavoritePlaybackMonitor(DiagnosticsLogger? logger = null) => _logger = logger;
@@ -155,6 +159,21 @@ public sealed class FavoritePlaybackMonitor : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             return _startTask ??= StartCoreAsync(cancellationToken);
+        }
+    }
+
+    // Use the tray's fallback poll after an interrupted subscription. Waiting for
+    // a Windows callback alone can leave playback unknown for the entire run.
+    internal Task RefreshIfNeededAsync(bool force = false)
+    {
+        lock (_sync)
+        {
+            if (_disposed) return Task.CompletedTask;
+            if (_startTask is { IsCompleted: false }) return _startTask;
+            if (!force && !_retryNeeded) return Task.CompletedTask;
+            if (_refreshTask is { IsCompleted: false }) return _refreshTask;
+            if (_manager is null) return _startTask = StartCoreAsync(CancellationToken.None);
+            return RequestRefreshLocked() ?? Task.CompletedTask;
         }
     }
 
@@ -185,8 +204,11 @@ public sealed class FavoritePlaybackMonitor : IAsyncDisposable
         {
             lock (_sync)
             {
+                if (_disposed) return;
                 DetachManagerLocked();
                 DetachSessionsLocked();
+                _refreshRequested = false;
+                _retryNeeded = true;
                 _snapshot = new(++_version, [], false);
             }
             _logger?.Warn($"Media playback notifications are unavailable: {exception.Message}");
@@ -236,13 +258,26 @@ public sealed class FavoritePlaybackMonitor : IAsyncDisposable
                 manager = _manager;
             }
 
-            (FavoritePlaybackSession[] Sessions, bool Complete) evidence;
+            (FavoritePlaybackSession[] Sessions, bool Complete, bool Retry) evidence;
             try { evidence = Collect(manager); }
-            catch { evidence = ([], false); }
+            catch (Exception)
+            {
+                // A disconnected manager can no longer deliver its own recovery event.
+                lock (_sync)
+                {
+                    if (_disposed || !ReferenceEquals(manager, _manager)) return;
+                    DetachManagerLocked();
+                    DetachSessionsLocked();
+                    _refreshRequested = false;
+                    version = ++_version;
+                }
+                evidence = ([], false, true);
+            }
             lock (_sync)
             {
                 if (_disposed) return;
                 if (version != _version) continue;
+                _retryNeeded = !evidence.Complete || evidence.Retry;
                 _snapshot = new(version, evidence.Sessions, evidence.Complete);
             }
             PublishChanged();
@@ -257,20 +292,20 @@ public sealed class FavoritePlaybackMonitor : IAsyncDisposable
         }
     }
 
-    private (FavoritePlaybackSession[] Sessions, bool Complete) Collect(GlobalSystemMediaTransportControlsSessionManager manager)
+    private (FavoritePlaybackSession[] Sessions, bool Complete, bool Retry) Collect(GlobalSystemMediaTransportControlsSessionManager manager)
     {
         var sessions = manager.GetSessions().Take(MaximumSessions + 1).ToArray();
         if (sessions.Length > MaximumSessions)
         {
             lock (_sync) DetachSessionsLocked();
-            return ([], false);
+            return ([], false, false);
         }
 
         SessionSubscription[] attached;
         var complete = true;
         lock (_sync)
         {
-            if (_disposed) return ([], false);
+            if (_disposed) return ([], false, false);
             foreach (var old in _subscriptions.Where(old => !sessions.Any(session => session.Equals(old.Session))).ToArray())
             {
                 _subscriptions.Remove(old);
@@ -291,6 +326,7 @@ public sealed class FavoritePlaybackMonitor : IAsyncDisposable
         }
 
         var evidence = new List<FavoritePlaybackSession>(attached.Length);
+        var retry = false;
         foreach (var subscription in attached)
         {
             string id;
@@ -298,10 +334,10 @@ public sealed class FavoritePlaybackMonitor : IAsyncDisposable
             catch { complete = false; continue; }
             FavoritePlaybackState state;
             try { state = MapPlaybackStatus(subscription.Session.GetPlaybackInfo().PlaybackStatus); }
-            catch { state = FavoritePlaybackState.Unknown; }
+            catch { state = FavoritePlaybackState.Unknown; retry = true; }
             evidence.Add(new(id, state));
         }
-        return (evidence.ToArray(), complete);
+        return (evidence.ToArray(), complete, retry);
     }
 
     internal static FavoritePlaybackState MapPlaybackStatus(GlobalSystemMediaTransportControlsSessionPlaybackStatus status)

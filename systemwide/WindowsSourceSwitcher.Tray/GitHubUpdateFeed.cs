@@ -9,7 +9,7 @@ namespace WindowsSourceSwitcher.Tray;
 
 internal sealed record PortableRelease(Version Version, long AssetId, long Bytes, string Sha256, string? Notes = null);
 
-internal sealed class GitHubUpdateFeed(HttpClient http)
+internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, Task<string?>>? credentialReader = null)
 {
     internal const string Repository = "EnzoChizari/source-switcher";
     internal const string CredentialTarget = "SourceSwitcher:GitHub:" + Repository;
@@ -17,12 +17,9 @@ internal sealed class GitHubUpdateFeed(HttpClient http)
     internal const long MaximumPackageBytes = 512L * 1024 * 1024;
     private const string Api = "https://api.github.com/repos/" + Repository + "/releases/";
 
-    public async Task<PortableRelease?> CheckAsync(Version installed, string token, CancellationToken cancellationToken)
+    public async Task<PortableRelease?> CheckAsync(Version installed, string? token, CancellationToken cancellationToken)
     {
-        using var request = Request(Api + "latest", "application/vnd.github+json", token);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
-            throw new InvalidOperationException("GitHub could not read the release feed. Check repository access and sign-in.");
+        using var response = await SendAsync(Api + "latest", "application/vnd.github+json", token, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var body = new MemoryStream();
@@ -61,23 +58,41 @@ internal sealed class GitHubUpdateFeed(HttpClient http)
         throw new InvalidDataException("The latest release lacks a verified Windows x64 package.");
     }
 
-    public async Task DownloadAsync(PortableRelease release, string token, string destination, CancellationToken cancellationToken)
+    public async Task DownloadAsync(PortableRelease release, string? token, string destination, CancellationToken cancellationToken,
+        IProgress<int>? progress = null)
     {
-        using var request = Request(Api + "assets/" + release.AssetId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            "application/octet-stream", token);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var url = Api + "assets/" + release.AssetId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        using var response = await SendAsync(url, "application/octet-stream", token, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, useAsync: true);
-        await CopyBoundedAsync(source, file, release.Bytes, cancellationToken);
+        await using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await CopyBoundedAsync(source, file, release.Bytes, cancellationToken, hash, progress);
         if (file.Length != release.Bytes) throw new InvalidDataException("The update download is incomplete.");
-        file.Position = 0;
-        var digest = await SHA256.HashDataAsync(file, cancellationToken);
-        if (!CryptographicOperations.FixedTimeEquals(digest, Convert.FromHexString(release.Sha256)))
+        if (!CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(), Convert.FromHexString(release.Sha256)))
             throw new InvalidDataException("The update checksum does not match GitHub.");
+        progress?.Report(100);
     }
 
-    private static HttpRequestMessage Request(string url, string accept, string token)
+    // In automatic mode try the public repository first. A missing, expired or
+    // inaccessible local Git login must not block a public release or asset.
+    private async Task<HttpResponseMessage> SendAsync(string url, string accept, string? token, CancellationToken cancellationToken)
+    {
+        using var request = Request(url, accept, token);
+        var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (token is not null || response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound))
+            return response;
+
+        var status = response.StatusCode;
+        response.Dispose();
+        var credential = await (credentialReader ?? ReadCredentialAsync)(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(credential))
+            throw new HttpRequestException("GitHub release access is unavailable.", null, status);
+        using var retry = Request(url, accept, credential);
+        return await http.SendAsync(retry, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static HttpRequestMessage Request(string url, string accept, string? token)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd("SourceSwitcher");
@@ -87,16 +102,25 @@ internal sealed class GitHubUpdateFeed(HttpClient http)
         return request;
     }
 
-    private static async Task CopyBoundedAsync(Stream source, Stream target, long limit, CancellationToken cancellationToken)
+    private static async Task CopyBoundedAsync(Stream source, Stream target, long limit, CancellationToken cancellationToken,
+        IncrementalHash? hash = null, IProgress<int>? progress = null)
     {
         var buffer = new byte[65536];
         long total = 0;
+        var reported = 0;
         int count;
         while ((count = await source.ReadAsync(buffer, cancellationToken)) != 0)
         {
             total += count;
             if (total > limit) throw new InvalidDataException("The GitHub response is larger than expected.");
             await target.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+            hash?.AppendData(buffer, 0, count);
+            var percent = (int)(total * 100 / limit);
+            if (progress is not null && percent > reported && percent < 100)
+            {
+                reported = percent;
+                progress.Report(percent);
+            }
         }
     }
 

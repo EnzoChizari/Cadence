@@ -11,6 +11,68 @@ namespace WindowsSourceSwitcher.Tray.Tests;
 public sealed class GitHubUpdateTests
 {
     [Fact]
+    public async Task AutomaticChecksAvoidCredentialLookupOnPublicReleases()
+    {
+        using var client = new HttpClient(new PublicReleaseHandler());
+        var feed = new GitHubUpdateFeed(client, _ => throw new InvalidOperationException("Unexpected sign-in"));
+        var release = await feed.CheckAsync(new Version(1, 3, 2), null, CancellationToken.None);
+        Assert.Equal(new Version(1, 4, 0), release?.Version);
+    }
+
+    [Fact]
+    public async Task PrivateFeedRetriesOnceOnlyAfterAccessIsDenied()
+    {
+        var handler = new RestrictedFeedHandler();
+        using var client = new HttpClient(handler);
+        var feed = new GitHubUpdateFeed(client, _ => Task.FromResult<string?>("test"));
+        Assert.Null(await feed.CheckAsync(new Version(1, 5, 0), null, CancellationToken.None));
+        Assert.Equal(2, handler.Calls);
+    }
+
+    private sealed class RestrictedFeedHandler : HttpMessageHandler
+    {
+        internal int Calls { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (++Calls == 1)
+            {
+                Assert.Null(request.Headers.Authorization);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
+            Assert.Equal("Bearer test", request.Headers.Authorization?.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent("""{"draft":false,"prerelease":false,"tag_name":"v1.5.0"}""") });
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DownloadReportsCompletionOnlyAfterCheckingDigest(bool valid)
+    {
+        var bytes = new byte[256 * 1024];
+        var digest = valid ? Convert.ToHexString(SHA256.HashData(bytes)) : new string('0', 64);
+        using var client = new HttpClient(new AssetHandler(bytes));
+        var feed = new GitHubUpdateFeed(client, _ => throw new InvalidOperationException("Unexpected sign-in"));
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".zip");
+        var progress = new DownloadProgress();
+        try
+        {
+            var work = feed.DownloadAsync(new(new Version(1, 5, 0), 1, bytes.Length, digest), null, file, CancellationToken.None, progress);
+            if (valid) await work;
+            else await Assert.ThrowsAsync<InvalidDataException>(() => work);
+            Assert.Equal(valid ? new[] { 25, 50, 75, 100 } : new[] { 25, 50, 75 }, progress.Values);
+        }
+        finally { File.Delete(file); }
+    }
+
+    private sealed class DownloadProgress : IProgress<int>
+    {
+        public List<int> Values { get; } = [];
+        public void Report(int value) => Values.Add(value);
+    }
+
+    [Fact]
     public async Task PublicReleaseCanBeCheckedWithoutCredentials()
     {
         using var client = new HttpClient(new PublicReleaseHandler());

@@ -13,7 +13,8 @@ internal static class PortableUpdateInstaller
     public static bool CanInstall => string.Equals(Environment.ProcessPath, Path.Combine(InstallFolder, Launcher), StringComparison.OrdinalIgnoreCase)
         && File.Exists(Path.Combine(InstallFolder, Marker)) && Directory.GetParent(InstallFolder) is not null;
 
-    public static async Task PrepareAndScheduleAsync(GitHubUpdateFeed feed, PortableRelease release, string token, CancellationToken cancellationToken)
+    public static async Task PrepareAndScheduleAsync(GitHubUpdateFeed feed, PortableRelease release, CancellationToken cancellationToken,
+        IProgress<int>? progress = null)
     {
         if (!CanInstall) throw new InvalidOperationException("Install the full Source Switcher portable bundle first.");
         var install = InstallFolder;
@@ -26,7 +27,7 @@ internal static class PortableUpdateInstaller
         var zip = Path.Combine(Path.GetTempPath(), $"source-switcher-{id}.zip");
         try
         {
-            await feed.DownloadAsync(release, token, zip, cancellationToken).ConfigureAwait(false);
+            await feed.DownloadAsync(release, null, zip, cancellationToken, progress).ConfigureAwait(false);
             await Task.Run(() => Extract(zip, stage, release.Version, cancellationToken), cancellationToken).ConfigureAwait(false);
             BrowserBridgeInstaller.PreserveManifests(install, stage);
             cancellationToken.ThrowIfCancellationRequested();
@@ -79,6 +80,9 @@ internal static class PortableUpdateInstaller
             if (!File.Exists(Path.Combine(stage, name))) throw new InvalidDataException("The update package is incomplete.");
         if (!string.Equals(File.ReadAllText(Path.Combine(stage, Marker)).Trim(), version.ToString(3), StringComparison.Ordinal))
             throw new InvalidDataException("The package version does not match the release.");
+        var tray = System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(stage, "WindowsSourceSwitcher.Tray.dll"));
+        if (tray.Name != "WindowsSourceSwitcher.Tray" || tray.Version?.ToString(3) != version.ToString(3))
+            throw new InvalidDataException("The tray application version does not match the release.");
     }
 
     private static void Schedule(string install, string stage, string backup)
@@ -102,7 +106,10 @@ internal static class PortableUpdateInstaller
                     catch [IO.IOException] { if ($attempt -eq 19) { throw }; Start-Sleep -Milliseconds 300 }
                 }
                 [IO.Directory]::Move($stage, $install)
-                Start-Process -FilePath (Join-Path $install $launcher) -WorkingDirectory $install -WindowStyle Hidden -ErrorAction Stop
+                $app = Start-Process -FilePath (Join-Path $install $launcher) -ArgumentList '--background' -WorkingDirectory $install -WindowStyle Hidden -PassThru -ErrorAction Stop
+                if ($app.WaitForExit(6000) -and $app.ExitCode -ne 0) {
+                    throw "Source Switcher failed to start (exit code $($app.ExitCode))."
+                }
             } catch {
                 $message = $_.Exception.Message
                 if ($moved) {

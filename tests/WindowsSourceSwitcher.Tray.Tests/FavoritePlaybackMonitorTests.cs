@@ -7,6 +7,22 @@ namespace WindowsSourceSwitcher.Tray.Tests;
 
 public sealed class FavoritePlaybackMonitorTests
 {
+    [Fact]
+    public void HiddenTraySkipsIdleServiceTracesAndReadsActiveMasterImmediately()
+    {
+        var player = Source(@"C:\Players\music.exe");
+        var settings = new SourceSettings();
+        Assert.False(TrayContext.NeedsStreamSnapshot([player], false, settings));
+        Assert.True(TrayContext.NeedsStreamSnapshot([player], true, settings));
+        settings.SelectMaster(player.Identity, "Player");
+        Assert.True(TrayContext.NeedsStreamSnapshot([player], false, settings));
+        Assert.False(TrayContext.NeedsStreamSnapshot([player with { IsActive = false }], false, settings));
+        Assert.False(TrayContext.NeedsStreamSnapshot([player with { CanPersist = false }], true, settings));
+        settings.SwitchingEnabled = false;
+        Assert.False(TrayContext.NeedsStreamSnapshot([player], false, settings));
+        Assert.True(TrayContext.NeedsStreamSnapshot([player], true, settings));
+    }
+
     private const string ApplePath = @"C:\Program Files\WindowsApps\AppleInc.AppleMusicWin_1.2.3.4_x64__nzyj5cx40ttqa\AppleMusic.exe";
     private const string SpotifyPath = @"C:\Users\Listener\AppData\Roaming\Spotify\Spotify.exe";
 

@@ -16,7 +16,7 @@ public sealed class FavoriteAutoSwitchSettingsTests : IDisposable
     [InlineData(true)]
     public async Task ChoicePersistsInSchemaOneWithoutChangingMasterRevisionOrRate(bool enabled)
     {
-        var settings = new SourceSettings { FavoriteAutoSwitchEnabled = enabled };
+        var settings = new SourceSettings { FavoriteAutoSwitchEnabled = enabled, FilterBriefSounds = !enabled };
         settings.SelectMaster(@"C:\Apps\Player.exe", "Player");
         settings.SetFavorite(settings.SelectedSourceKey!, "Player", true);
         settings.RememberAppliedRate(settings.SelectedSourceKey!, 96000);
@@ -26,6 +26,7 @@ public sealed class FavoriteAutoSwitchSettingsTests : IDisposable
         Assert.Null(result.Warning);
         Assert.Equal(1, result.Settings.SchemaVersion);
         Assert.Equal(enabled, result.Settings.FavoriteAutoSwitchEnabled);
+        Assert.Equal(!enabled, result.Settings.FilterBriefSounds);
         Assert.Equal(settings.SelectedSourceKey, result.Settings.SelectedSourceKey);
         Assert.Equal(settings.SelectionRevision, result.Settings.SelectionRevision);
         Assert.Equal(96000, result.Settings.LastKnownSampleRateHz);
@@ -40,6 +41,7 @@ public sealed class FavoriteAutoSwitchSettingsTests : IDisposable
         var result = await new SettingsStore(FilePath).LoadAsync();
         Assert.Null(result.Warning);
         Assert.False(result.Settings.FavoriteAutoSwitchEnabled);
+        Assert.True(result.Settings.FilterBriefSounds);
         Assert.True(result.Settings.SwitchingEnabled);
     }
 

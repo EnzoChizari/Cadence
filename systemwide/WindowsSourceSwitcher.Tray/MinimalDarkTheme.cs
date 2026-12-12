@@ -48,6 +48,7 @@ internal static class MinimalDarkTheme
                 window.DpiChanged += WindowChromeChanged;
             }
             if (root is ComboBox combo) combo.DrawItem += DrawComboItem;
+            if (root is Button flatButton) flatButton.Paint += DrawDisabledCaption;
             if (root is ListView list)
             {
                 list.DrawColumnHeader += DrawListHeader;
@@ -102,6 +103,18 @@ internal static class MinimalDarkTheme
         AttachScrollBars(root, attachment);
         foreach (Control child in root.Controls) Apply(child);
         root.Invalidate();
+    }
+
+    // WinForms draws nearly black text on disabled flat buttons in dark mode.
+    private static void DrawDisabledCaption(object? sender, PaintEventArgs args)
+    {
+        if (SystemInformation.HighContrast || sender is not Button { Enabled: false, Image: null } button
+            || button.BackColor != RaisedSurface || button.TextAlign != ContentAlignment.MiddleCenter) return;
+        var area = Rectangle.Inflate(button.ClientRectangle, -1, -1);
+        using var background = new SolidBrush(button.BackColor);
+        args.Graphics.FillRectangle(background, area);
+        TextRenderer.DrawText(args.Graphics, button.Text, button.Font, area, MutedText,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.HidePrefix);
     }
 
     /// <summary>Use documented Windows 11 DWM attributes while retaining the normal system window.</summary>

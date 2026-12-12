@@ -8,6 +8,7 @@ public sealed class SourceSettings
     public bool FollowSourceBitDepth { get; set; }
     public bool GlobalHotkeysEnabled { get; set; }
     public bool FavoriteAutoSwitchEnabled { get; set; }
+    public bool FilterBriefSounds { get; set; } = true;
     public bool FullscreenAutoSwitchEnabled { get; set; }
     public bool BrowserRateDetectionEnabled { get; set; }
     public bool CatalogRateDetectionEnabled { get; set; }

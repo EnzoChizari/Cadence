@@ -1,5 +1,13 @@
 # Source Switcher changelog
 
+## v1.5.0
+
+- **Filter brief sounds** helps prevent short notifications from changing your DAC format. Regular apps with only Windows audio activity wait two seconds. Favorites, pins and apps reporting media playback keep the half-second delay. Turn the filter off in Settings to restore the previous timing.
+- Right-click the tray icon to choose or release the master, toggle switching and priority, or check for updates. Hover to see the master, bit depth and sample rate. Sources now has a **Set master** button.
+- Source Switcher rechecks audio sessions before an automatic handoff and retries interrupted Windows media subscriptions. This release includes the Apple Music and audio session crash fixes from v1.4.2.
+- The hidden tray skips unnecessary stream scans and avoids repeated log entries when Apple Music is closed.
+- GitHub updates check public releases first, show download progress and verify the packaged app version. The updater restores the previous build if the new process exits with an error during its first six seconds.
+
 ## v1.4.2
 
 - Fixed crashes when Apple Music's Windows media session changes or disappears.

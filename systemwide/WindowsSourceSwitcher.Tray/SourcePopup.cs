@@ -29,6 +29,8 @@ internal sealed class SourcePopup : Form
         Text = "Follow source bit depth (experimental)" };
     private readonly Button _refresh = new() { AutoSize = true, Text = "Refresh / retry" };
     private readonly Button _release = new() { AutoSize = true, Text = "Release master" };
+    private readonly Button _setMaster = new() { Text = "Set master", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        AccessibleName = "Set selected source as master", MinimumSize = new Size(84, 30) };
     private readonly Button _favorite = new() { AutoSize = true, Text = "☆", AccessibleName = "Favorite selected source" };
     private readonly Button _pin = new() { Text = "Pin", AccessibleName = "Pin selected source", AutoSize = true,
         AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(60, 30) };
@@ -76,6 +78,7 @@ internal sealed class SourcePopup : Form
     public event Action<bool>? StreamDetectionChanged;
     public event Action<bool>? GlobalHotkeysChanged;
     public event Action<bool>? FavoriteAutoSwitchChanged;
+    public event Action<bool>? FilterBriefSoundsChanged;
     public event Action<bool>? FullscreenAutoSwitchChanged;
     public event Action? HotkeyRetryRequested;
     internal event Action? UpdateCheckRequested
@@ -179,21 +182,23 @@ internal sealed class SourcePopup : Form
         apps.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         apps.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         apps.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var masterActions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        var masterActions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = Padding.Empty };
         masterActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        masterActions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         masterActions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40));
         masterActions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _master.AutoSize = false; _master.AutoEllipsis = true; _master.MaximumSize = Size.Empty;
         _master.Dock = DockStyle.Fill; _master.TextAlign = ContentAlignment.MiddleLeft;
-        _favorite.Anchor = _pin.Anchor = AnchorStyles.Right;
+        _setMaster.Anchor = _favorite.Anchor = _pin.Anchor = AnchorStyles.Right;
         _favorite.AutoSize = false; _favorite.Size = new Size(34, 30);
-        _favorite.Margin = _pin.Margin = new Padding(6, 0, 0, 0);
+        _setMaster.Margin = _favorite.Margin = _pin.Margin = new Padding(6, 0, 0, 0);
         masterActions.Controls.Add(_master, 0, 0);
-        masterActions.Controls.Add(_favorite, 1, 0);
-        masterActions.Controls.Add(_pin, 2, 0);
+        masterActions.Controls.Add(_setMaster, 1, 0);
+        masterActions.Controls.Add(_favorite, 2, 0);
+        masterActions.Controls.Add(_pin, 3, 0);
         apps.Controls.Add(masterActions, 0, 0); apps.Controls.Add(_sources, 0, 1);
         apps.Controls.Add(new Label { AutoSize = true, ForeColor = Color.DimGray,
-            Text = "Select to pin or favorite. Double-click to set master." }, 0, 2);
+            Text = "Double-click an app or press Enter to set the master." }, 0, 2);
         Card(1).Controls.Add(apps);
         var target = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4, Margin = Padding.Empty };
         target.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
@@ -243,6 +248,7 @@ internal sealed class SourcePopup : Form
         _mixer.ChangeRequested += change => VolumeChangeRequested?.Invoke(change);
         _controls.GlobalHotkeysChanged += enabled => GlobalHotkeysChanged?.Invoke(enabled);
         _controls.FavoriteAutoSwitchChanged += enabled => FavoriteAutoSwitchChanged?.Invoke(enabled);
+        _controls.FilterBriefSoundsChanged += enabled => FilterBriefSoundsChanged?.Invoke(enabled);
         _controls.FullscreenAutoSwitchChanged += enabled => FullscreenAutoSwitchChanged?.Invoke(enabled);
         _controls.HotkeyRetryRequested += () => HotkeyRetryRequested?.Invoke();
 
@@ -253,12 +259,14 @@ internal sealed class SourcePopup : Form
             _selectedRow = _sources.SelectedItems.Count == 1 ? _sources.SelectedItems[0].Tag as SourceListEntry : null;
             UpdateSourceActions();
         };
-        _sources.ItemActivate += (_, _) =>
+        void ActivateSelection()
         {
             if (_rendering || _rowActionsLocked || _selectedRow is not { IsMaster: false } entry) return;
             if (entry.LiveSource is { } source) SourceSelected?.Invoke(source);
             else if (entry.CanSelectSaved) SavedSourceSelected?.Invoke(entry.Identity, entry.Name);
-        };
+        }
+        _sources.ItemActivate += (_, _) => ActivateSelection();
+        _setMaster.Click += (_, _) => { if (_setMaster.Enabled) ActivateSelection(); };
         _rates.SelectedIndexChanged += (_, _) => { if (!_rendering && _rates.SelectedItem is RateChoice r) RateSelected?.Invoke(r.Rate); };
         _depths.SelectedIndexChanged += (_, _) => { if (!_rendering && _depths.SelectedItem is DepthChoice depth) BitDepthSelected?.Invoke(depth.Bits); };
         _enabled.CheckedChanged += (_, _) => { if (!_rendering) SwitchingEnabledChanged?.Invoke(_enabled.Checked); };
@@ -470,7 +478,8 @@ internal sealed class SourcePopup : Form
         _rendering = true;
         try
         {
-            _controls.Render(settings.GlobalHotkeysEnabled, settings.BrowserRateDetectionEnabled, settings.FavoriteAutoSwitchEnabled, settings.FullscreenAutoSwitchEnabled);
+            _controls.Render(settings.GlobalHotkeysEnabled, settings.BrowserRateDetectionEnabled, settings.FavoriteAutoSwitchEnabled,
+                settings.FullscreenAutoSwitchEnabled, settings.FilterBriefSounds);
             _prioritySummary.Text = settings.FullscreenAutoSwitchEnabled
                 ? "Priority: fullscreen → favorites → pinned → regular apps."
                 : "Priority: favorites → pinned → regular apps.";
@@ -603,6 +612,8 @@ internal sealed class SourcePopup : Form
         var pinned = row?.IsPinned == true;
         var canBookmark = !_rowActionsLocked && row is not null
             && SourceFavorites.CanFavorite(row.Identity, row.Name) && (row.LiveSource?.CanPersist ?? true);
+        _setMaster.Enabled = !_rowActionsLocked && row is { IsMaster: false }
+            && (row.LiveSource?.CanPersist ?? row.CanSelectSaved);
         _favorite.Text = favorite ? "★" : "☆";
         _favorite.AccessibleName = favorite ? "Unfavorite selected source" : "Favorite selected source";
         _pin.Text = pinned ? "Unpin" : "Pin";

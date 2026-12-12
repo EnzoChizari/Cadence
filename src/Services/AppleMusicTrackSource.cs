@@ -35,8 +35,7 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
 
     // While no Apple Music session is attached, re-enumerate sessions on a slow cadence instead
     // of relying solely on SessionsChanged. Event delivery is not guaranteed on every OS build
-    // (Windows 10 in particular is unverified), and the periodic census lines this produces in
-    // the diagnostics log show whether Apple Music's session is visible at all.
+    // (Windows 10 in particular is unverified). Log changes only while idle.
     private static readonly TimeSpan UnattachedRepollInterval = TimeSpan.FromSeconds(30);
 
     private readonly DiagnosticsLogger _logger;
@@ -48,6 +47,8 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
     private readonly object _sessionStateSync = new();
     private readonly object _placeholderSync = new();
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
+    private string? _lastSessionCensus;
+    private bool _started;
     private volatile GlobalSystemMediaTransportControlsSession? _attachedSession;
     private bool _disposed;
     private string? _lastTrackKey;
@@ -81,9 +82,21 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         CancellationToken repollToken;
+        lock (_sessionLifecycleSync)
+        {
+            if (_disposed || _started) return;
+            _started = true;
+            repollToken = _repollCts.Token;
+        }
+        await ConnectManagerAsync(repollToken);
+        _ = RepollWhileUnattachedAsync(repollToken);
+    }
+
+    private async Task ConnectManagerAsync(CancellationToken cancellationToken)
+    {
         try
         {
-            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask(cancellationToken);
             lock (_sessionLifecycleSync)
             {
                 if (_disposed || _manager is not null || manager is null) return;
@@ -95,19 +108,16 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
                     throw;
                 }
                 _manager = manager;
-                repollToken = _repollCts.Token;
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
-            // Without the session manager the app can still run (and switch manually); throwing
-            // here would take down WPF startup. The log line is the diagnostic that matters.
-            _logger.Error("Global media session manager is unavailable; track detection is disabled.", ex);
+            _logger.Warn("Apple Music session manager unavailable. Retrying in 30 seconds. " + ex.Message);
             return;
         }
 
         await RefreshAttachedSessionAsync();
-        _ = RepollWhileUnattachedAsync(repollToken);
         _logger.Info("Apple Music track source started.");
     }
 
@@ -123,8 +133,8 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
                     continue;
                 }
 
-                _logger.Info("No Apple Music session attached; re-enumerating GSMTC sessions.");
-                await RefreshAttachedSessionAsync();
+                if (_manager is null) await ConnectManagerAsync(cancellationToken);
+                else await RefreshAttachedSessionAsync();
             }
         }
         catch (OperationCanceledException)
@@ -422,9 +432,12 @@ public sealed class AppleMusicTrackSource : ITrackSource, IMediaTransportControl
                 if (_manager is not { } manager) return;
 
                 var sessions = manager.GetSessions().ToList();
-                _logger.Info(
-                    $"GSMTC sessions visible: {sessions.Count}. " +
-                    $"{string.Join(", ", sessions.Select(session => session.SourceAppUserModelId))}");
+                var census = string.Join(", ", sessions.Select(session => session.SourceAppUserModelId));
+                if (census != _lastSessionCensus)
+                {
+                    _lastSessionCensus = census;
+                    _logger.Info($"GSMTC sessions visible: {sessions.Count}. {census}");
+                }
 
                 candidate = SelectPreferredSession(sessions, manager.GetCurrentSession(), _attachedSession);
                 if (candidate is not null) CancelSessionLossDebounce();

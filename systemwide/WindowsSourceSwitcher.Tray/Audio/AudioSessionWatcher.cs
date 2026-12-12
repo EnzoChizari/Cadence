@@ -83,16 +83,22 @@ public sealed class AudioSessionWatcher : IDisposable
                 }
             }
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or UnauthorizedAccessException)
+        // An exception escaping this MTA entry point would terminate the entire tray.
+        // The host polls while this worker is unavailable and retries registration.
+        catch (Exception ex)
         {
             Volatile.Write(ref _lastError, "Audio session notifications are temporarily unavailable: " + ex.Message);
             NotifyChanged();
         }
         finally
         {
+            Interlocked.Exchange(ref _stop, 1);
             Volatile.Write(ref _ready, 0);
             if (manager is not null)
-                manager.OnSessionCreated -= SessionCreated;
+            {
+                try { manager.OnSessionCreated -= SessionCreated; }
+                catch (Exception ex) { Volatile.Write(ref _lastError, "Session notification cleanup failed: " + ex.Message); }
+            }
             foreach (var subscription in _sessions.Values)
                 TryDispose(subscription.Session, subscription.Session.Dispose);
             _sessions.Clear();
@@ -192,10 +198,10 @@ public sealed class AudioSessionWatcher : IDisposable
         catch (InvalidOperationException) { /* A UI handle may have closed during shutdown. */ }
     }
 
-    private static void TryDispose(object target, Action dispose)
+    private void TryDispose(object target, Action dispose)
     {
         try { dispose(); }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+        catch (Exception ex) { Volatile.Write(ref _lastError, "Audio session cleanup failed: " + ex.Message); }
         finally { GC.SuppressFinalize(target); }
     }
 

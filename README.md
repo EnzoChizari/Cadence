@@ -13,10 +13,10 @@ Use the self-contained release ZIP on a Windows x64 PC. The ZIP includes the .NE
 1. Download the Windows x64 ZIP from [GitHub Releases](https://github.com/EnzoChizari/source-switcher/releases) and extract the entire archive to a folder.
 2. Run `SourceSwitcher.exe` and click its icon in the Windows notification area. Check the hidden-icons menu if you don't see it.
 3. In **Sources**, choose the DAC or playback device you want Source Switcher to control.
-4. Start playback in a source app, then double-click its row in **Sources** to make it the master. The master is the app whose format drives the selected output.
+4. Start playback in a source app, select its row in **Sources** and click **Set master**. Double-clicking the row or pressing Enter also works. The master is the app whose format drives the selected output.
 5. Leave the rate on **Auto** to follow the observed sample rate, or choose one of the rates supported by the selected output. Open **Diagnostics** to see the observed format and the controller's status.
 
-To start it automatically, right-click the tray icon and check **Start with Windows**.
+Hover over the tray icon to see the selected master, bit depth and sample rate. Right-click for **Choose master**, **Release master**, switching controls and GitHub updates. To start it automatically, check **Start with Windows**.
 It starts minimized when you sign in. Uncheck the same item to disable automatic startup.
 
 ## Install the Chrome extension
@@ -43,7 +43,9 @@ For earlier stream detection, click **Improve detection on this site**, approve 
 
 ## How switching works
 
-**Source priority.** With automatic switching enabled, the order is eligible fullscreen audio when enabled, playing favorites, playing pins, then regular apps. A playing app generally keeps control against peers at the same priority. Ordinary automatic handoffs require a source to remain eligible for half a second. Use **Release** to stop automatic following.
+**Source priority.** With automatic switching enabled, the order is eligible fullscreen audio when enabled, playing favorites, playing pins, then regular apps. A playing app generally keeps control against peers at the same priority. Use **Release master** to stop automatic following.
+
+**Filter brief sounds** is on by default under **Settings → Automatic source selection**. Regular apps that report only Windows audio activity need two seconds of continuous activity to take over. Favorites, pins and apps reporting media playback need half a second. Turn the filter off to use half a second for all ordinary handoffs. Fullscreen priority and manual choices work independently.
 
 **Format detection.** Source Switcher observes PCM streams submitted to Windows and uses supported formats for the selected shared-mode playback device. If the observation is missing, stale, ambiguous, or unsupported, it can hold the last confirmed format. Automatic rate detection uses Windows audio tracing and may require administrator elevation or appropriate tracing permissions.
 

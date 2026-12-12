@@ -10,6 +10,27 @@ namespace WindowsSourceSwitcher.Tray.Tests;
 public sealed class ControlsSettingsViewTests
 {
     [Fact]
+    public void Brief_sound_filter_follows_auto_switch_and_only_emits_user_edits() => OnSta(() =>
+    {
+        using var popup = new SourcePopup();
+        var changes = new List<bool>();
+        popup.FilterBriefSoundsChanged += changes.Add;
+        var settings = new SourceSettings();
+        var filter = Find<CheckBox>(popup).Single(control => control.AccessibleName == "Filter brief sounds");
+        popup.Render([], [], [], null, settings, "Status", "Evidence", false);
+        Assert.True(filter.Checked);
+        Assert.False(filter.Enabled);
+        settings.FavoriteAutoSwitchEnabled = true;
+        settings.FilterBriefSounds = false;
+        popup.Render([], [], [], null, settings, "Status", "Evidence", false);
+        Assert.True(filter.Enabled);
+        Assert.False(filter.Checked);
+        Assert.Empty(changes);
+        filter.Checked = true;
+        Assert.Equal([true], changes);
+    });
+
+    [Fact]
     public void Fullscreen_preference_is_opt_in_and_render_does_not_emit_changes() => OnSta(() =>
     {
         using var view = new ControlsSettingsView();

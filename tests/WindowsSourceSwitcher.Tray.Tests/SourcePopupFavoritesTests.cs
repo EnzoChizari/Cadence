@@ -10,6 +10,57 @@ namespace WindowsSourceSwitcher.Tray.Tests;
 public sealed class SourcePopupFavoritesTests
 {
     [Fact]
+    public void Set_master_uses_the_selected_row_and_respects_the_busy_state() => OnSta(() =>
+    {
+        using var popup = new SourcePopup();
+        var current = Source("Current");
+        var other = Source("Other");
+        var settings = Settings(current);
+        var selections = new List<PlatformAudioSource>();
+        popup.SourceSelected += selections.Add;
+        Render(popup, settings, [current, other]);
+        var button = Find<Button>(popup).Single(button => button.Text == "Set master");
+        Assert.False(button.Enabled);
+        SelectRow(popup, "Other");
+        Assert.True(button.Enabled);
+        Click(button);
+        Render(popup, settings, [current, other], applying: true);
+        Assert.False(button.Enabled);
+        Click(button);
+        Assert.Same(other, Assert.Single(selections));
+    });
+
+    [Fact]
+    public void Tray_menu_tracks_live_and_saved_sources_without_duplicates() => OnSta(() =>
+    {
+        using var menu = new ToolStripMenuItem();
+        var current = Source("Current");
+        var other = Source("Rock & Roll");
+        var hidden = Source("Unidentified") with { CanPersist = false };
+        var settings = Settings(current);
+        settings.SetPinned(other.Identity, other.ProcessName, true);
+        var clicks = new List<string>();
+        TraySourceMenu.Populate(menu, [current, other, hidden], settings, new Dictionary<string, FavoritePlaybackState>(), clicks.Add);
+        Assert.Equal(2, menu.DropDownItems.Count);
+        Assert.True(((ToolStripMenuItem)menu.DropDownItems[0]).Checked);
+        var old = menu.DropDownItems[1];
+        Assert.Contains("Rock && Roll", old.Text);
+        TraySourceMenu.Populate(menu, [current], settings, new Dictionary<string, FavoritePlaybackState>(), clicks.Add);
+        Assert.True(old.IsDisposed);
+        Assert.Equal(2, menu.DropDownItems.Count);
+        var saved = (ToolStripMenuItem)menu.DropDownItems[1];
+        Assert.Equal("No session", saved.ShortcutKeyDisplayString);
+        saved.PerformClick();
+        Assert.Equal(other.Identity, Assert.Single(clicks));
+        var tooltip = TraySourceMenu.Tooltip(settings, new(96000, 24, 2));
+        Assert.Contains("Current", tooltip);
+        Assert.Contains("24-bit", tooltip);
+        Assert.Contains("96 kHz", tooltip);
+        settings.SelectedSourceDisplayName = new string('x', 256);
+        Assert.Equal(127, TraySourceMenu.Tooltip(settings, null).Length);
+    });
+
+    [Fact]
     public void Pin_button_only_requests_a_pin_and_offline_pins_keep_their_own_marker() => OnSta(() =>
     {
         using var popup = new SourcePopup();

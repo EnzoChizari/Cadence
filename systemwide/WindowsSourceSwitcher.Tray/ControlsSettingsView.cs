@@ -34,6 +34,8 @@ internal sealed class ControlsSettingsView : UserControl
         AccessibleName = "Fullscreen priority status", Text = "Fullscreen app priority is off." };
     private readonly CheckBox _autoFavorites = new MinimalCheckBox() { AutoSize = true,
         Text = "Auto-switch by source priority", AccessibleName = "Auto-switch by source priority" };
+    private readonly CheckBox _filterBriefSounds = new MinimalCheckBox() { AutoSize = true,
+        Text = "Filter brief sounds", AccessibleName = "Filter brief sounds", Margin = new Padding(3, 12, 3, 3) };
     private readonly Label _autoFavoriteStatus = new() { AutoSize = true, MaximumSize = new Size(414, 0),
         AccessibleName = "Automatic favorite switching status", Text = "Automatic favorite switching is off." };
     private readonly CheckBox _browserEnabled = new MinimalCheckBox() { AutoSize = true, Text = "Enable browser tab integration" };
@@ -48,6 +50,7 @@ internal sealed class ControlsSettingsView : UserControl
     public event Action? UpdateInstallRequested;
     public event Action<bool>? GlobalHotkeysChanged;
     public event Action<bool>? FavoriteAutoSwitchChanged;
+    public event Action<bool>? FilterBriefSoundsChanged;
     public event Action<bool>? FullscreenAutoSwitchChanged;
     public event Action? HotkeyRetryRequested;
     public event Action<bool>? BrowserIntegrationChanged;
@@ -101,8 +104,10 @@ internal sealed class ControlsSettingsView : UserControl
         }
         Section("Automatic source selection");
         Add(_autoFavorites);
-        Note("Favorites → pinned → regular apps. Automatic handoffs, including Apple Music, take 0.5 s. Player recovery after an output-rate change is separate. Release stops automatic following.");
+        Note("Favorites take priority over pins, then regular apps. Release master stops automatic following.");
         Add(_autoFavoriteStatus, fixedHeight: true);
+        Add(_filterBriefSounds);
+        Note("Wait 2 seconds for regular apps that only show Windows audio activity. Favorites, pins and apps reporting playback switch after 0.5 seconds.");
         _fullscreen.Margin = new Padding(0, 16, 0, 4);
         Add(_fullscreen);
         Note("Prioritize any foreground fullscreen app with active audio. On exit, return to automatic priority or the previous master. Manual selection and Release take precedence.");
@@ -155,6 +160,7 @@ internal sealed class ControlsSettingsView : UserControl
         };
         _retryHotkeys.Click += (_, _) => { if (!_rendering && _retryHotkeys.Enabled) HotkeyRetryRequested?.Invoke(); };
         _autoFavorites.CheckedChanged += (_, _) => { if (!_rendering) FavoriteAutoSwitchChanged?.Invoke(_autoFavorites.Checked); };
+        _filterBriefSounds.CheckedChanged += (_, _) => { if (!_rendering) FilterBriefSoundsChanged?.Invoke(_filterBriefSounds.Checked); };
         _fullscreen.CheckedChanged += (_, _) => { if (!_rendering) FullscreenAutoSwitchChanged?.Invoke(_fullscreen.Checked); };
         _browserEnabled.CheckedChanged += (_, _) => { if (!_rendering) BrowserIntegrationChanged?.Invoke(_browserEnabled.Checked); };
         _registerBrowser.Click += (_, _) => BrowserRegistrationRequested?.Invoke();
@@ -166,7 +172,8 @@ internal sealed class ControlsSettingsView : UserControl
         _detectionLayout.Controls.Add(appleAutoRead, 0, _detectionRow + 2);
         _detectionLayout.Controls.Add(followBits, 0, _detectionRow + 3);
     }
-    public void Render(bool hotkeysEnabled, bool browserEnabled = false, bool favoriteAutoSwitchEnabled = false, bool fullscreenAutoSwitchEnabled = false)
+    public void Render(bool hotkeysEnabled, bool browserEnabled = false, bool favoriteAutoSwitchEnabled = false,
+        bool fullscreenAutoSwitchEnabled = false, bool filterBriefSounds = true)
     {
         _rendering = true;
         try
@@ -174,6 +181,8 @@ internal sealed class ControlsSettingsView : UserControl
             _hotkeysEnabled.Checked = hotkeysEnabled;
             _retryHotkeys.Enabled = hotkeysEnabled;
             _autoFavorites.Checked = favoriteAutoSwitchEnabled;
+            _filterBriefSounds.Checked = filterBriefSounds;
+            _filterBriefSounds.Enabled = favoriteAutoSwitchEnabled;
             _fullscreen.Checked = fullscreenAutoSwitchEnabled;
             _browserEnabled.Checked = browserEnabled;
         }

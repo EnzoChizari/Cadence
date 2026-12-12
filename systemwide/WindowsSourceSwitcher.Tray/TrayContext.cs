@@ -101,7 +101,8 @@ internal sealed class TrayContext : ApplicationContext
     private bool _refreshPending, _censusPending;
     private int _traceFlushPass;
     private Task _flushTask = Task.CompletedTask;
-    private IReadOnlyDictionary<string, RateObservation> _streamObservations = new Dictionary<string, RateObservation>();
+    private static readonly IReadOnlyDictionary<string, RateObservation> EmptyStreamObservations = new Dictionary<string, RateObservation>();
+    private IReadOnlyDictionary<string, RateObservation> _streamObservations = EmptyStreamObservations;
     private string? _streamDetail;
     private bool _streamRetryRequested;
     private RateObservation? _observation;
@@ -155,18 +156,7 @@ internal sealed class TrayContext : ApplicationContext
         _trayArtwork = TrayIconArtwork.CreateForCurrentTheme();
         _icon = new NotifyIcon { Icon = _trayArtwork, Text = Program.ProductName, Visible = true };
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += TrayThemeChanged;
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Open", null, (_, _) => _popup.ShowAtTray());
-        menu.Items.Add("Volume mixer", null, (_, _) => { _popup.SelectMixerTab(); _popup.ShowAtTray(); });
-        menu.Items.Add("Quick tour", null, (_, _) => ShowTutorial());
-        var startup = new StartupMenuItem(menu,
-            new WindowsStartupRegistration(Environment.ProcessPath ?? throw new InvalidOperationException("Application path is unavailable.")),
-            error => { if (!_exiting) MessageBox.Show(error, Program.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Warning); });
-        menu.Items.Add(startup.Item);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, async (_, _) => await ShutdownAsync());
-        MinimalDarkTheme.Apply(menu);
-        _icon.ContextMenuStrip = menu;
+        _icon.ContextMenuStrip = CreateTrayMenu();
         TrayIconActivation.OpenOnLeftClick(_icon, _popup.ShowAtTray);
         _hotkeys.Invoked += HandleHotkey;
         _hotkeys.StatusChanged += () => _popup.SetHotkeyStatus(_hotkeys.Status);
@@ -179,6 +169,7 @@ internal sealed class TrayContext : ApplicationContext
             _saveTask = SaveAsync();
         };
         _popup.FavoriteAutoSwitchChanged += enabled => Change(() => _settings.FavoriteAutoSwitchEnabled = enabled);
+        _popup.FilterBriefSoundsChanged += enabled => Change(() => _settings.FilterBriefSounds = enabled);
         _popup.FullscreenAutoSwitchChanged += SetFullscreenPriority;
         _popup.HotkeyRetryRequested += () => { if (!_exiting) { _hotkeyGeneration++; _hotkeys.Retry(); } };
         if (!diagnosticsMode) _hotkeys.SetEnabled(_settings.GlobalHotkeysEnabled);
@@ -213,7 +204,6 @@ internal sealed class TrayContext : ApplicationContext
             try
             {
                 if (!_settings.SetFavorite(key, name, favorite)) return;
-                RequestRefresh();
                 // Favorites are presentation preferences. Do not invalidate stream evidence,
                 // advance the source revision, cancel a pending rate, or touch mixer values.
                 _saveTask = SaveFavoritesAsync();
@@ -257,7 +247,7 @@ internal sealed class TrayContext : ApplicationContext
         _popup.StreamDetectionChanged += enabled => Change(() =>
         {
             _settings.StreamRateDetectionEnabled = enabled;
-            _streamObservations = new Dictionary<string, RateObservation>();
+            _streamObservations = EmptyStreamObservations;
             _streamRetryRequested = true;
         });
         _popup.BrowserIntegrationChanged += enabled => Change(() =>
@@ -271,15 +261,10 @@ internal sealed class TrayContext : ApplicationContext
             try { _popup.SetBrowserStatus(BrowserBridgeInstaller.Register(AppContext.BaseDirectory)); }
             catch (Exception error) { _popup.SetBrowserStatus("Browser helper registration failed: " + error.Message); }
         };
-        _popup.ReleaseRequested += () => Change(() =>
-        {
-            _settings.SelectedSourceKey = _settings.SelectedSourceDisplayName = _settings.LastKnownSourceKey = null;
-            _settings.LastKnownSampleRateHz = null;
-            _settings.SelectionRevision++;
-            InvalidateObservation();
-        });
+        _popup.ReleaseRequested += ReleaseMaster;
         _popup.RetryRequested += () =>
         {
+            if (!_diagnosticsMode) _playbackStartup = _playback.RefreshIfNeededAsync(force: true);
             _formatThrottle.Reset();
             _stabilityTimer.Interval = 180;
             _failedKey = _candidateKey = null;
@@ -319,7 +304,12 @@ internal sealed class TrayContext : ApplicationContext
         _mixerPollTimer.Tick += (_, _) => RequestMixerRead();
         _meterExpiryTimer.Tick += (_, _) => _popup.ExpireMeters();
         _mixerWorkTimer.Tick += (_, _) => { _mixerWorkTimer.Stop(); StartMixerWork(); };
-        _timer.Tick += (_, _) => { _sessionWatcher?.RefreshSubscriptions(); StartRefresh(); };
+        _timer.Tick += (_, _) =>
+        {
+            _sessionWatcher?.RefreshSubscriptions();
+            if (!_diagnosticsMode) _playbackStartup = _playback.RefreshIfNeededAsync();
+            StartRefresh();
+        };
         _notificationTimer.Tick += (_, _) => { _notificationTimer.Stop(); StartRefresh(census: false); };
         _stabilityTimer.Tick += (_, _) => { _stabilityTimer.Stop(); StartRefresh(census: true); };
         _favoriteAutoTimer.Tick += (_, _) => { _favoriteAutoTimer.Stop(); StartRefresh(census: true); };
@@ -370,20 +360,94 @@ internal sealed class TrayContext : ApplicationContext
             _updateCheckTimer.Tick += async (_, _) => await RunUpdateAsync();
             _updateCheckTimer.Start();
             _popup.UpdateCheckRequested += async () => await RunUpdateAsync();
-            _popup.UpdateInstallRequested += async () =>
-            {
-                if (_exiting || _updateBusy || _availableUpdate is not { } release) return;
-                _updateCheckTimer.Stop();
-                try
-                {
-                    using var changelog = new UpdateChangelogDialog(release);
-                    if (changelog.ShowDialog(_popup) == DialogResult.OK && _availableUpdate == release)
-                        await RunUpdateAsync(install: true);
-                }
-                finally { if (!_exiting) _updateCheckTimer.Start(); }
-            };
+            _popup.UpdateInstallRequested += async () => await ReviewUpdateAsync();
             _popup.BeginInvoke(new Action(async () => await RunUpdateAsync(startup: true)));
         }
+    }
+
+    private ContextMenuStrip CreateTrayMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Sources", null, (_, _) => { _popup.SelectSourcesTab(); _popup.ShowAtTray(); });
+        menu.Items.Add("Volume mixer", null, (_, _) => { _popup.SelectMixerTab(); _popup.ShowAtTray(); });
+        menu.Items.Add(new ToolStripSeparator());
+        var master = new ToolStripMenuItem("Choose master");
+        MinimalDarkTheme.Apply(master.DropDown);
+        menu.Items.Add(master);
+        var release = menu.Items.Add("Release master", null, (_, _) => ReleaseMaster());
+        var switching = new ToolStripMenuItem("Enable switching", null,
+            (_, _) => Change(() => _settings.SwitchingEnabled = !_settings.SwitchingEnabled));
+        menu.Items.Add(switching);
+        var priority = new ToolStripMenuItem("Auto-switch by priority", null,
+            (_, _) => Change(() => _settings.FavoriteAutoSwitchEnabled = !_settings.FavoriteAutoSwitchEnabled));
+        menu.Items.Add(priority);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Settings", null, (_, _) => { _popup.SelectControlsTab(); _popup.ShowAtTray(); });
+        var update = menu.Items.Add("Check for updates", null, async (_, _) =>
+        {
+            _popup.SelectControlsTab();
+            _popup.ShowAtTray();
+            if (_availableUpdate is null) await RunUpdateAsync();
+            else await ReviewUpdateAsync();
+        });
+        update.Visible = !_diagnosticsMode && PortableUpdateInstaller.CanInstall;
+        var startup = new StartupMenuItem(menu,
+            new WindowsStartupRegistration(Environment.ProcessPath ?? throw new InvalidOperationException("Application path is unavailable.")),
+            error => { if (!_exiting) MessageBox.Show(error, Program.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Warning); });
+        menu.Items.Add(startup.Item);
+        menu.Items.Add("Quick tour", null, (_, _) => ShowTutorial());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Exit", null, async (_, _) => await ShutdownAsync());
+        menu.Opening += (_, _) =>
+        {
+            var available = !_exiting && !_applying && !_suspended && !_diagnosticsMode;
+            switching.Checked = _settings.SwitchingEnabled;
+            priority.Checked = _settings.FavoriteAutoSwitchEnabled;
+            switching.Enabled = priority.Enabled = available;
+            release.Enabled = available && _settings.SelectedSourceKey is not null;
+            update.Enabled = !_updateBusy && !_exiting;
+            update.Text = _availableUpdate is { } next ? $"Review update v{next.Version}…" : "Check for updates";
+            TraySourceMenu.Populate(master, _snapshot.Sources, _settings, _mediaPlayback, ChooseTrayMaster);
+            master.Enabled = available && master.HasDropDownItems;
+        };
+        MinimalDarkTheme.Apply(menu);
+        return menu;
+    }
+
+    private void ChooseTrayMaster(string key)
+    {
+        if (StringComparer.OrdinalIgnoreCase.Equals(key, _settings.SelectedSourceKey)) return;
+        // A source can close while its menu is open. Recheck its identity on click.
+        var live = _snapshot.Sources.FirstOrDefault(source => source.CanPersist
+            && StringComparer.OrdinalIgnoreCase.Equals(source.Identity, key));
+        var name = live?.ProcessName ?? _settings.FavoriteSources.GetValueOrDefault(key) ?? _settings.PinnedSources.GetValueOrDefault(key);
+        if (name is null || !SourceFavorites.CanFavorite(key, name)) return;
+        Change(() => { _settings.SelectMaster(key, name); InvalidateObservation(); });
+    }
+
+    private void ReleaseMaster()
+    {
+        if (_settings.SelectedSourceKey is null) return;
+        Change(() =>
+        {
+            _settings.SelectedSourceKey = _settings.SelectedSourceDisplayName = _settings.LastKnownSourceKey = null;
+            _settings.LastKnownSampleRateHz = null;
+            _settings.SelectionRevision++;
+            InvalidateObservation();
+        });
+    }
+
+    private async Task ReviewUpdateAsync()
+    {
+        if (_exiting || _updateBusy || _availableUpdate is not { } release) return;
+        _updateCheckTimer.Stop();
+        try
+        {
+            using var changelog = new UpdateChangelogDialog(release);
+            if (changelog.ShowDialog(_popup) == DialogResult.OK && _availableUpdate == release)
+                await RunUpdateAsync(install: true);
+        }
+        finally { if (!_exiting) _updateCheckTimer.Start(); }
     }
 
     private async Task RunUpdateAsync(bool install = false, bool startup = false)
@@ -397,17 +461,23 @@ internal sealed class TrayContext : ApplicationContext
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_updateLifetime.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(12));
-            var token = await GitHubUpdateFeed.ReadCredentialAsync(timeout.Token) ?? string.Empty;
             if (install && _availableUpdate is { } release)
             {
                 timeout.CancelAfter(TimeSpan.FromMinutes(5));
-                await PortableUpdateInstaller.PrepareAndScheduleAsync(_updateFeed, release, token, timeout.Token);
+                var progress = new Progress<int>(percent =>
+                {
+                    if (_exiting || !_updateBusy || _popup.IsDisposed) return;
+                    var message = percent == 100 ? "Verified download. Preparing to restart…"
+                        : $"Downloading v{release.Version} from GitHub · {percent}%";
+                    _popup.SetUpdateStatus(message, false, false, true);
+                });
+                await PortableUpdateInstaller.PrepareAndScheduleAsync(_updateFeed, release, timeout.Token, progress);
                 if (!_exiting) await ShutdownAsync();
                 return;
             }
             else
             {
-                _availableUpdate = await _updateFeed.CheckAsync(typeof(Program).Assembly.GetName().Version!, token, timeout.Token);
+                _availableUpdate = await _updateFeed.CheckAsync(typeof(Program).Assembly.GetName().Version!, null, timeout.Token);
                 status = _availableUpdate is { } available
                     ? $"v{available.Version} is available. Update restarts Source Switcher."
                     : $"Source Switcher v{Program.DisplayVersion} is up to date.";
@@ -416,6 +486,11 @@ internal sealed class TrayContext : ApplicationContext
             }
         }
         catch (OperationCanceledException) { status = "The update request timed out. Try again."; }
+        catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests)
+        { status = "GitHub limited this request. Try again later."; }
+        catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound)
+        { status = "GitHub could not find the release. Check for updates again."; }
+        catch (HttpRequestException) { status = "Could not reach GitHub. Check your connection and try again."; }
         catch (InvalidDataException) { status = "The release package could not be verified."; }
         catch (Exception) { status = install ? "The update could not be prepared. Check access, free space, and the app folder."
             : "Could not check GitHub. Check your connection and repository access."; }
@@ -468,7 +543,7 @@ internal sealed class TrayContext : ApplicationContext
         Interlocked.Increment(ref _powerGeneration);
         _candidateKey = _failedKey = null;
         _appleWaitingForSignalKey = null;
-        _streamObservations = new Dictionary<string, RateObservation>();
+        _streamObservations = EmptyStreamObservations;
         _streamMonitor?.InvalidateExistingStreams();
         InvalidateObservation();
         _favoriteAutoPolicy.SuspendForRecovery(System.Diagnostics.Stopwatch.GetElapsedTime(_startedAt), TimeSpan.Zero);
@@ -501,6 +576,7 @@ internal sealed class TrayContext : ApplicationContext
             _watcherRetryAfter = _deviceWatcherRetryAfter = DateTimeOffset.MinValue;
             _streamRetryRequested = true;
             _powerStatus = "Resuming; reading fresh devices, formats and audio sessions.";
+            if (!_diagnosticsMode) _playbackStartup = _playback.RefreshIfNeededAsync(force: true);
             _timer.Start();
             if (!_diagnosticsMode) _fullscreenMonitor.SetEnabled(_settings.FullscreenAutoSwitchEnabled && _settings.SwitchingEnabled);
             if (_popup.MixerVisible) { _mixerPollTimer.Start(); RequestMixerRead(); }
@@ -530,14 +606,7 @@ internal sealed class TrayContext : ApplicationContext
                     _favoriteCycleTask = CycleFavoriteAsync(action == TrayHotkeyAction.NextFavorite ? 1 : -1);
                 break;
             case TrayHotkeyAction.ReleaseMaster:
-                if (_applying || _settings.SelectedSourceKey is null) break;
-                Change(() =>
-                {
-                    _settings.SelectedSourceKey = _settings.SelectedSourceDisplayName = _settings.LastKnownSourceKey = null;
-                    _settings.LastKnownSampleRateHz = null;
-                    _settings.SelectionRevision++;
-                    InvalidateObservation();
-                });
+                ReleaseMaster();
                 break;
             case TrayHotkeyAction.ToggleFullscreenPriority:
                 SetFullscreenPriority(!_settings.FullscreenAutoSwitchEnabled);
@@ -613,6 +682,7 @@ internal sealed class TrayContext : ApplicationContext
         _appleWaitingForSignalKey = null;
         _stabilityTimer.Stop();
         _favoriteAutoTimer.Stop();
+        _favoriteAutoPolicy.CancelPendingHandoff();
         _saveTask = SaveAsync();
         _status = "Selection saved; checking the output…";
         Render();
@@ -704,6 +774,7 @@ internal sealed class TrayContext : ApplicationContext
             _reprobe = true;
             _targetWasAvailable = false;
             _watchedEndpointId = null;
+            _favoriteAutoPolicy.CancelPendingHandoff();
             _failedKey = _candidateKey = null;
             _streamMonitor?.InvalidateExistingStreams();
             StopMeterPolling();
@@ -823,20 +894,29 @@ internal sealed class TrayContext : ApplicationContext
         InvalidateObservation();
     }
 
-    private bool TrySwitchFavorite(Snapshot snapshot, FavoritePlaybackSnapshot playbackSnapshot)
+    private bool TrySwitchFavorite(Snapshot snapshot, FavoritePlaybackSnapshot playbackSnapshot, bool freshCensus)
     {
         _favoriteAutoTimer.Stop();
         if (_fullscreenPolicy.HasPriority)
         {
+            _favoriteAutoPolicy.CancelPendingHandoff();
             _favoriteAutoStatus = "Favorites wait while the fullscreen app has priority.";
             return false;
         }
-        if (_diagnosticsMode || !snapshot.TargetAvailable || snapshot.Error is not null || _saveError is not null) return false;
+        if (_diagnosticsMode || !snapshot.TargetAvailable || snapshot.Error is not null || _saveError is not null
+            || !_settings.SwitchingEnabled || !_settings.FavoriteAutoSwitchEnabled)
+        {
+            _favoriteAutoPolicy.CancelPendingHandoff();
+            _favoriteAutoStatus = !_settings.SwitchingEnabled || !_settings.FavoriteAutoSwitchEnabled
+                ? "Automatic source priority is off."
+                : "Waiting for a reliable list of audio sessions.";
+            return false;
+        }
         var now = System.Diagnostics.Stopwatch.GetElapsedTime(_startedAt);
         var currentMaster = snapshot.Sources.FirstOrDefault(source =>
             StringComparer.OrdinalIgnoreCase.Equals(source.Identity, _settings.SelectedSourceKey));
         var transitionRetry = _appleTransition.RetryAfter(currentMaster, playbackSnapshot.AppleMusicPlayback, now);
-        if (_settings.SwitchingEnabled && _settings.FavoriteAutoSwitchEnabled && transitionRetry is not null)
+        if (transitionRetry is not null)
         {
             _favoriteAutoPolicy.CancelPendingHandoff();
             _favoriteAutoStatus = "Apple Music is still playing; waiting briefly for its audio stream to reopen.";
@@ -846,8 +926,8 @@ internal sealed class TrayContext : ApplicationContext
         }
         var decision = _favoriteAutoPolicy.Update(_settings,
             snapshot.Sources.Where(source => source.CanPersist).Select(source => source.ToSnapshot()).ToArray(),
-            playbackSnapshot.ResolveForFavorites(snapshot.Sources), now,
-            _priorityHandoffAfterFullscreen);
+            playbackSnapshot.ResolveForFavorites(snapshot.Sources, _mediaPlayback), now,
+            _priorityHandoffAfterFullscreen, _mediaPlayback);
         _favoriteAutoStatus = decision.Detail;
         if (decision.RetryAfter is { } delay)
         {
@@ -860,6 +940,13 @@ internal sealed class TrayContext : ApplicationContext
             // exit while the higher-priority handoff is being confirmed.
             if (_favoriteAutoPolicy.HasPendingHandoff) _status = decision.Detail;
             return _favoriteAutoPolicy.HasPendingHandoff;
+        }
+        // A cached row can outlast the sound that created it. Recheck Windows
+        // before committing, including when a newer notification is queued.
+        if (!freshCensus || _censusPending || Volatile.Read(ref _postedCensus) != 0 || !_playback.IsCurrent(playbackSnapshot.Version))
+        {
+            RequestRefresh(census: true);
+            return true;
         }
         var next = snapshot.Sources.FirstOrDefault(source => source.CanPersist && source.IsActive
             && StringComparer.OrdinalIgnoreCase.Equals(source.Identity, key));
@@ -982,7 +1069,6 @@ internal sealed class TrayContext : ApplicationContext
                 }
             }
             _powerStatus = "Ready; fresh audio census after startup or resume.";
-            _mediaPlayback = _playback.Snapshot.Resolve(snapshot.Sources);
             if (captureSources)
             {
                 RecordOutputConnection(_outputConnection.Observe(endpointId,
@@ -1027,7 +1113,10 @@ internal sealed class TrayContext : ApplicationContext
                 // A full session census also revalidates service state. In particular,
                 // the final stability check must not apply an earlier rundown's rate.
                 if (captureSources) streamMonitor.InvalidateExistingStreams();
-                if (_streamCensusTask.IsCompleted && streamMonitor.NeedsExistingStreamRefresh)
+                // Keep the live listener and its dirty flag. A service trace only
+                // helps if there is a live stream the UI or controller can use.
+                var needStreams = NeedsStreamSnapshot(snapshot.Sources, _popup.Visible, _settings);
+                if (needStreams && _streamCensusTask.IsCompleted && streamMonitor.NeedsExistingStreamRefresh)
                     _streamCensusTask = RefreshStreamCensusAsync(streamMonitor);
                 // Apple track decisions use the player or catalog monitor, independently
                 // of the existing-stream trace. Other masters still await fresh evidence.
@@ -1036,7 +1125,7 @@ internal sealed class TrayContext : ApplicationContext
                         || _settings.AppleMusicAutoReadQuality && _settings.FavoriteAutoSwitchEnabled
                             && _playback.Snapshot.AppleMusicPlayback == FavoritePlaybackState.Playing
                             && _settings.IsFavorite(source.Identity)));
-                if (!appleTrackCanLead)
+                if (needStreams && !appleTrackCanLead)
                     await _streamCensusTask;
             }
             if (_exiting || epoch != _epoch) return;
@@ -1056,7 +1145,7 @@ internal sealed class TrayContext : ApplicationContext
                 RequestRefresh(census: true);
                 return;
             }
-            var waitingForPriority = TrySwitchFullscreen(snapshot) || TrySwitchFavorite(snapshot, playbackSnapshot);
+            var waitingForPriority = TrySwitchFullscreen(snapshot) || TrySwitchFavorite(snapshot, playbackSnapshot, captureSources);
             // A committed master change starts a new refresh. A pending handoff can
             // overlap the read-only Apple track lookup instead of delaying it.
             if (_exiting || epoch != _epoch) return;
@@ -1143,7 +1232,7 @@ internal sealed class TrayContext : ApplicationContext
             if (decision.Reason == RateDecisionReason.WasapiStream
                 && _streamMonitor?.IsEvidenceCurrent(observedStreamVersion) != true)
             {
-                _streamObservations = new Dictionary<string, RateObservation>();
+                _streamObservations = EmptyStreamObservations;
                 _refreshPending = _censusPending = true;
                 _status = "Audio streams changed; checking fresh formats…";
                 return;
@@ -1508,7 +1597,7 @@ internal sealed class TrayContext : ApplicationContext
                     _status = _appleSwitchDetail;
                     return;
                 }
-                _streamObservations = new Dictionary<string, RateObservation>();
+                _streamObservations = EmptyStreamObservations;
                 _refreshPending = _censusPending = true;
                 _status = "Audio streams changed; checking fresh formats…";
                 return;
@@ -1547,6 +1636,7 @@ internal sealed class TrayContext : ApplicationContext
         }
         catch (Exception ex)
         {
+            _favoriteAutoPolicy.CancelPendingHandoff();
             _status = "Refresh failed: " + ex.Message;
             Log(ex.ToString());
         }
@@ -1887,7 +1977,7 @@ internal sealed class TrayContext : ApplicationContext
                 var previous = _streamMonitor;
                 _streamMonitor = null;
                 previous.Changed -= StreamChanged;
-                _streamObservations = new Dictionary<string, RateObservation>();
+                _streamObservations = EmptyStreamObservations;
                 _candidateKey = null;
                 _stabilityTimer.Stop();
                 await _streamCensusTask;
@@ -1916,13 +2006,18 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
+    internal static bool NeedsStreamSnapshot(IReadOnlyList<PlatformAudioSource> sources, bool visible, SourceSettings settings)
+        => sources.Any(source => source.CanPersist && source.IsActive
+            && (visible || settings.SwitchingEnabled && StringComparer.OrdinalIgnoreCase.Equals(source.Identity, settings.SelectedSourceKey)));
+
     private void UpdateStreamObservations()
     {
-        _streamObservations = new Dictionary<string, RateObservation>();
+        _streamObservations = EmptyStreamObservations;
         _streamDetail = null;
         if (_diagnosticsMode || !_settings.StreamRateDetectionEnabled || _streamMonitor is null) return;
         if (!_streamMonitor.IsRunning) { _streamDetail = _streamMonitor.Error; return; }
         if (_settings.TargetEndpointId is not { } endpointId) return;
+        if (!NeedsStreamSnapshot(_snapshot.Sources, _popup.Visible, _settings)) return;
         var current = new Dictionary<string, RateObservation>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in _snapshot.Sources.Where(s => s.CanPersist && s.IsActive
             && (_popup.Visible || s.Identity == _settings.SelectedSourceKey)))
@@ -2015,8 +2110,8 @@ internal sealed class TrayContext : ApplicationContext
             _popup.SetFullscreenStatus(_fullscreenStatus);
             if (_popup.DiagnosticsVisible) RenderDiagnostics();
         }
-        var tooltip = _snapshot.Current is null ? Program.ProductName : $"{Program.ProductName} · {SourcePopup.FormatRate(_snapshot.Current.SampleRateHz)}";
-        _icon.Text = tooltip.Length > 63 ? tooltip[..63] : tooltip;
+        var tooltip = TraySourceMenu.Tooltip(_settings, _snapshot.Current);
+        if (_icon.Text != tooltip) _icon.Text = tooltip;
     }
 
     private void RecordSessionContinuity(SessionContinuityUpdate? update)
