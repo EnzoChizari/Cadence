@@ -351,6 +351,18 @@ public sealed class SampleRatePolicyTests
         Assert.Throws<ArgumentException>(() => SourceIdentity.FromExecutablePath("player.exe"));
     }
 
+    [Theory]
+    [InlineData(@"C:\Apps\.\player.exe")]
+    [InlineData(@"C:\Apps\..")]
+    [InlineData(@"C:/Apps/.")]
+    [InlineData(@"\\server\share\..\player.exe")]
+    public void SourceIdentityRejectsDotSegments(string path) =>
+        Assert.Throws<ArgumentException>(() => SourceIdentity.FromExecutablePath(path));
+
+    [Fact]
+    public void SourceIdentityPreservesDotsInFileAndDirectoryNames() =>
+        Assert.Equal(@"C:\.APPS\1.2.3\PLAYER.EXE", SourceIdentity.FromExecutablePath(@"C:\.Apps\1.2.3\Player.exe"));
+
     private static SourceSettings SelectedWithHeldRate()
     {
         var settings = new SourceSettings();

@@ -7,6 +7,15 @@ namespace WindowsSourceSwitcher.Tray.Tests;
 
 public sealed class FavoritePlaybackMonitorTests
 {
+    [Theory]
+    [InlineData(0, 180)]
+    [InlineData(72.5, 108)]
+    [InlineData(179.9, 1)]
+    [InlineData(180, 0)]
+    [InlineData(350, 0)]
+    public void IntermediateRefreshWaitsOnlyForRemainingStabilityWindow(double elapsedMs, int remainingMs) =>
+        Assert.Equal(remainingMs, TrayContext.StabilityDelayMs(TimeSpan.FromMilliseconds(elapsedMs)));
+
     [Fact]
     public void HiddenTraySkipsIdleServiceTracesAndReadsActiveMasterImmediately()
     {

@@ -52,7 +52,7 @@ internal sealed class WasapiStreamRateMonitor : IAsyncDisposable
     /// already-open streams; stop and consumer drain form the census completion barrier.
     /// The live Client trace stays attached throughout, detecting intervening changes.
     /// </summary>
-    public void RefreshExistingStreams()
+    public void RefreshExistingStreams(bool notifyOnCompletion = true)
     {
         long version;
         lock (_sync)
@@ -78,8 +78,9 @@ internal sealed class WasapiStreamRateMonitor : IAsyncDisposable
                 _version++;
             }
         }
-        // Retry a raced census through the normal coalesced refresh path.
-        NotifyChanged();
+        // A waiting tray refresh consumes the snapshot directly. Background consumers
+        // and scans invalidated by a concurrent transition still need a wakeup.
+        if (notifyOnCompletion || NeedsExistingStreamRefresh) NotifyChanged();
     }
 
     public void Start()
@@ -316,23 +317,52 @@ internal sealed class WasapiStreamRateMonitor : IAsyncDisposable
         string endpointId, IReadOnlyList<StreamProcessIdentity> processes, IReadOnlyList<string>? sessionInstanceIds = null)
     {
         if (snapshot.Error is { } error) return new(null, error);
-        if (processes.Any(process => snapshot.InvalidProcessIds.Contains(process.ProcessId)))
-            return new(null, "Windows reported an unsupported or incomplete stream format for this source.");
-        var formats = snapshot.Streams.Where(stream => stream.IsRunning
-            && StringComparer.OrdinalIgnoreCase.Equals(stream.EndpointId, endpointId)
-            && processes.Any(process => process.ProcessId == stream.SourceProcessId
-                && process.StartedAtUtc <= stream.TimestampUtc)
-            && (sessionInstanceIds is null || sessionInstanceIds.Contains(stream.SessionInstanceId, StringComparer.Ordinal)))
-            .Select(stream => (stream.SampleRateHz, stream.PcmBitsPerSample, stream.UsesFloatPcm)).Distinct().ToArray();
-        var rates = formats.Select(format => format.SampleRateHz).Distinct().Take(2).ToArray();
-        return rates.Length switch
+        if (snapshot.InvalidProcessIds.Count != 0)
         {
-            0 => new(null, "No running shared PCM stream in the current Windows Audio Service census."),
-            1 => new(rates[0], "Current Windows Audio Service stream format; already-open streams are included.",
-                formats.Length == 1 ? formats[0].PcmBitsPerSample : null,
-                formats.Length == 1 && formats[0].UsesFloatPcm),
-            _ => new(null, "Playing streams use conflicting rates; retaining the current output rate.")
-        };
+            for (var i = 0; i < processes.Count; i++)
+                if (snapshot.InvalidProcessIds.Contains(processes[i].ProcessId))
+                    return new(null, "Windows reported an unsupported or incomplete stream format for this source.");
+        }
+
+        // This runs under the monitor lock. Track agreement in one pass without
+        // building per-stream closures, format sets or rate arrays.
+        AudioServiceStreamState? first = null;
+        var sameFormat = true;
+        for (var i = 0; i < snapshot.Streams.Count; i++)
+        {
+            var stream = snapshot.Streams[i];
+            if (!stream.IsRunning || !StringComparer.OrdinalIgnoreCase.Equals(stream.EndpointId, endpointId)
+                || !HasLiveOwner(stream, processes)
+                || sessionInstanceIds is not null && !MatchesSession(stream.SessionInstanceId, sessionInstanceIds))
+                continue;
+            first ??= stream;
+            if (first.SampleRateHz != stream.SampleRateHz)
+                return new(null, "Playing streams use conflicting rates; retaining the current output rate.");
+            if (first.PcmBitsPerSample != stream.PcmBitsPerSample || first.UsesFloatPcm != stream.UsesFloatPcm)
+                sameFormat = false;
+        }
+        return first is null
+            ? new(null, "No running shared PCM stream in the current Windows Audio Service census.")
+            : new(first.SampleRateHz, "Current Windows Audio Service stream format; already-open streams are included.",
+                sameFormat ? first.PcmBitsPerSample : null, sameFormat && first.UsesFloatPcm);
+    }
+
+    private static bool MatchesSession(string instanceId, IReadOnlyList<string> sessions)
+    {
+        for (var i = 0; i < sessions.Count; i++)
+            if (string.Equals(sessions[i], instanceId, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    private static bool HasLiveOwner(AudioServiceStreamState stream, IReadOnlyList<StreamProcessIdentity> processes)
+    {
+        for (var i = 0; i < processes.Count; i++)
+        {
+            var process = processes[i];
+            if (process.ProcessId == stream.SourceProcessId && process.StartedAtUtc <= stream.TimestampUtc)
+                return true;
+        }
+        return false;
     }
 
     private void NotifyChanged()

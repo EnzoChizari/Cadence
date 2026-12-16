@@ -26,8 +26,9 @@ public static class SourceIdentity
             throw new ArgumentException("A full Windows executable path is required.", nameof(executablePath));
         }
 
-        var parts = path.Split('\\');
-        if (parts.Any(part => part is "." or ".."))
+        // Dot segments must start after a separator in an absolute Windows path.
+        if (path.Contains(@"\.\", StringComparison.Ordinal) || path.Contains(@"\..\", StringComparison.Ordinal)
+            || path.EndsWith(@"\.", StringComparison.Ordinal) || path.EndsWith(@"\..", StringComparison.Ordinal))
             throw new ArgumentException("Executable paths must be absolute and normalized.", nameof(executablePath));
 
         return path.ToUpperInvariant();

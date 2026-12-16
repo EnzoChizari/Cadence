@@ -134,6 +134,26 @@ public sealed class ServiceSnapshotResolutionTests
         Assert.Null(Resolve(Snapshot()).SampleRateHz);
     }
 
+    [Fact]
+    public void RepresentationMismatchKeepsRateButWithholdsDepthEvenAfterAnotherMatchingStream()
+    {
+        var floating = Stream(48_000);
+        var integer = floating with { StreamId = 9, SubFormat = new Guid("00000001-0000-0010-8000-00aa00389b71") };
+        var result = Resolve(Snapshot(floating, integer, floating with { StreamId = 10 }));
+        Assert.Equal(48_000, result.SampleRateHz);
+        Assert.Null(result.PcmBitsPerSample);
+        Assert.False(result.UsesFloatPcm);
+    }
+
+    [Fact]
+    public void DuplicateRunningFormatsKeepFloatPrecision()
+    {
+        var stream = Stream(48_000);
+        var result = Resolve(Snapshot(stream, stream with { StreamId = 9 }));
+        Assert.Equal(32, result.PcmBitsPerSample);
+        Assert.True(result.UsesFloatPcm);
+    }
+
     private static StreamRateResult Resolve(AudioServiceStreamSnapshotResult snapshot) =>
         WasapiStreamRateMonitor.ResolveServiceSnapshot(snapshot, Endpoint,
             new[] { Process(SourcePid) }, new[] { Session });

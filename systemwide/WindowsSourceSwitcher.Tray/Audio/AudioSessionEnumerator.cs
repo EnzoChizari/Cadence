@@ -56,22 +56,53 @@ public sealed class AudioSessionEnumerator : IDisposable
     }
 
     internal static IReadOnlyList<PlatformAudioSource> GroupRows(string endpointId, IReadOnlyList<SessionRow> rows) =>
-        rows.GroupBy(row => row.Path is { } path
-                ? SourceIdentity.FromExecutablePath(AppleMusicIdentity.CanonicalPath(path) ?? path) : row.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(group => new PlatformAudioSource(
-                group.Key,
-                AppleMusicIdentity.IsOfficialExecutable(group.First().Path) ? "Apple Music" : group.First().Name,
-                group.First().Path is { } path ? AppleMusicIdentity.CanonicalPath(path) ?? path : null,
-                group.Select(row => row.ProcessId).Where(pid => pid > 0).Distinct().Order().ToArray(),
-                group.Any(row => row.IsActive),
-                group.All(row => row.Path is not null),
-                ComputeToken(endpointId, group.Select(row => row.InstanceToken)))
-                { SessionInstanceIds = group.Select(row => row.SessionInstanceId).Distinct(StringComparer.Ordinal).ToArray(),
-                  ProcessExecutablePaths = group.Where(row => row.ProcessId > 0 && row.Path is not null)
-                    .GroupBy(row => row.ProcessId).ToDictionary(rows => rows.Key, rows => rows.First().Path!) })
+        rows.GroupBy(row => AppleMusicIdentity.CanonicalPath(row.Key), StringComparer.OrdinalIgnoreCase)
+            .Select(group => BuildSource(endpointId, group))
             .OrderByDescending(source => source.IsActive)
             .ThenBy(source => source.ProcessName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+
+    private static PlatformAudioSource BuildSource(string endpointId, IGrouping<string, SessionRow> group)
+    {
+        var first = group.First();
+        var apple = AppleMusicIdentity.IsOfficialExecutable(first.Path);
+        var path = apple ? group.Key : first.Path;
+        var name = apple ? "Apple Music" : first.Name;
+        var paths = new Dictionary<int, string>();
+        var count = group.Count();
+        if (count == 1)
+        {
+            if (first.ProcessId > 0 && first.Path is not null) paths.Add(first.ProcessId, first.Path);
+            return new(group.Key, name, path, first.ProcessId > 0 ? [first.ProcessId] : [],
+                first.IsActive, path is not null, ComputeToken(endpointId, first.InstanceToken))
+            { SessionInstanceIds = [first.SessionInstanceId], ProcessExecutablePaths = paths };
+        }
+
+        // The session list preserves discovery order. Only the membership hash and PIDs
+        // are sorted, so reordering identical sessions cannot invalidate evidence.
+        var tokens = new string[count];
+        var instances = new List<string>(count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pids = new HashSet<int>();
+        var active = false;
+        var persist = true;
+        var index = 0;
+        foreach (var row in group)
+        {
+            tokens[index++] = row.InstanceToken;
+            if (seen.Add(row.SessionInstanceId)) instances.Add(row.SessionInstanceId);
+            active |= row.IsActive;
+            persist &= row.Path is not null;
+            if (row.ProcessId <= 0) continue;
+            pids.Add(row.ProcessId);
+            if (row.Path is not null) paths.TryAdd(row.ProcessId, row.Path);
+        }
+        var processIds = pids.ToArray();
+        Array.Sort(processIds);
+        Array.Sort(tokens, StringComparer.Ordinal);
+        return new(group.Key, name, path, processIds, active, persist, ComputeToken(endpointId, string.Join('\n', tokens)))
+        { SessionInstanceIds = instances, ProcessExecutablePaths = paths };
+    }
 
     private static SessionRow? ReadSession(AudioSessionIdentityState session, string endpointId)
     {
@@ -88,10 +119,10 @@ public sealed class AudioSessionEnumerator : IDisposable
         {
             try
             {
-                _ = SourceIdentity.FromExecutablePath(path);
+                var key = SourceIdentity.FromExecutablePath(path);
                 path = Path.GetFullPath(path);
-                var canonical = AppleMusicIdentity.CanonicalPath(path) ?? path;
-                return new(SourceIdentity.FromExecutablePath(canonical), Path.GetFileNameWithoutExtension(canonical),
+                if (!StringComparer.OrdinalIgnoreCase.Equals(key, path)) key = SourceIdentity.FromExecutablePath(path);
+                return new(key, Path.GetFileNameWithoutExtension(path),
                     path, pid, active, $"{pid}:{instance}", instance);
             }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
@@ -106,9 +137,9 @@ public sealed class AudioSessionEnumerator : IDisposable
             pid, active, $"{pid}:{instance}", instance);
     }
 
-    private static string ComputeToken(string endpointId, IEnumerable<string> instances)
+    private static string ComputeToken(string endpointId, string sortedInstances)
     {
-        var text = endpointId + "\n" + string.Join("\n", instances.Order(StringComparer.Ordinal));
+        var text = endpointId + "\n" + sortedInstances;
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 

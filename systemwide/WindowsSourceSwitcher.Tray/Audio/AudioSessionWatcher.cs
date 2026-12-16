@@ -68,14 +68,17 @@ public sealed class AudioSessionWatcher : IDisposable
                     catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException) { }
                 }
 
-                if (Interlocked.Exchange(ref _reconcile, 0) != 0)
+                var reconcile = Interlocked.Exchange(ref _reconcile, 0) != 0;
+                if (reconcile)
                 {
                     manager.RefreshSessions();
                     SubscribeExisting(manager);
                 }
-                RemoveExpired();
-                if (Interlocked.Exchange(ref _changed, 0) != 0)
-                    NotifyChanged();
+                // A volume slider can generate dozens of callbacks per second. Only
+                // membership/state changes and the fallback scan need COM state reads.
+                var changed = Interlocked.Exchange(ref _changed, 0) != 0;
+                if (reconcile || changed) RemoveExpired();
+                if (changed) NotifyChanged();
                 if (Interlocked.Exchange(ref _volumeChanged, 0) != 0 && Volatile.Read(ref _stop) == 0)
                 {
                     try { VolumeChanged?.Invoke(); }
@@ -153,7 +156,9 @@ public sealed class AudioSessionWatcher : IDisposable
 
     private void RemoveExpired()
     {
-        foreach (var pair in _sessions.ToArray())
+        // The worker owns this dictionary. Removing the current entry is supported
+        // during Dictionary enumeration on .NET 8.
+        foreach (var pair in _sessions)
         {
             bool expired;
             try { expired = pair.Value.Session.State == AudioSessionState.AudioSessionStateExpired; }

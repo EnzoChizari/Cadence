@@ -17,7 +17,8 @@ public sealed record PlatformAudioSource(
 {
     /// <summary>Exact live session instances, used to bind service rundown evidence.</summary>
     public IReadOnlyList<string> SessionInstanceIds { get; init; } = [];
-    public IReadOnlyDictionary<int, string> ProcessExecutablePaths { get; init; } = new Dictionary<int, string>();
+    public IReadOnlyDictionary<int, string> ProcessExecutablePaths { get; init; } =
+        System.Collections.ObjectModel.ReadOnlyDictionary<int, string>.Empty;
 
     /// <summary>
     /// Catalog lookup is an optional estimate, not a measurement of the source stream.

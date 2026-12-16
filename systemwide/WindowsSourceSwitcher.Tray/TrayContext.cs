@@ -74,6 +74,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly Dictionary<string, VolumeMixerChange> _mixerChanges = new(StringComparer.OrdinalIgnoreCase);
     private bool _mixerWorking, _mixerReadRequested;
     private int _mixerNotificationPosted;
+    private volatile bool _mixerVisible;
     private string? _mixerError;
     private Task _mixerTask = Task.CompletedTask;
     private readonly CoreAudioEndpointController _endpoint = new();
@@ -97,7 +98,7 @@ internal sealed class TrayContext : ApplicationContext
     private AudioSessionWatcher? _sessionWatcher;
     private string? _watchedEndpointId;
     private DateTimeOffset _watcherRetryAfter;
-    private int _postedRefresh, _postedCensus, _flushInFlight;
+    private int _postedRefresh, _postedCensus, _postedSessionChange, _flushInFlight;
     private bool _refreshPending, _censusPending;
     private int _traceFlushPass;
     private Task _flushTask = Task.CompletedTask;
@@ -288,7 +289,8 @@ internal sealed class TrayContext : ApplicationContext
         _popup.VolumeChangeRequested += QueueMixerChange;
         _popup.MixerVisibilityChanged += () =>
         {
-            if (_popup.MixerVisible)
+            _mixerVisible = _popup.MixerVisible;
+            if (_mixerVisible)
             {
                 _mixerPollTimer.Start();
                 _meterExpiryTimer.Start();
@@ -758,6 +760,13 @@ internal sealed class TrayContext : ApplicationContext
                 if (_exiting || _suspended) return;
                 _refreshPending = true;
                 _censusPending |= Interlocked.Exchange(ref _postedCensus, 0) != 0;
+                if (Interlocked.Exchange(ref _postedSessionChange, 0) != 0)
+                {
+                    _traceFlushPass = 0;
+                    _traceFlushTimer.Interval = 40;
+                    _traceFlushTimer.Start();
+                    RequestMixerRead();
+                }
                 if (!_refreshing && !_notificationTimer.Enabled) _notificationTimer.Start();
             }));
         }
@@ -794,19 +803,8 @@ internal sealed class TrayContext : ApplicationContext
         if (_exiting || _suspended) return;
         _streamMonitor?.InvalidateExistingStreams();
         RequestTraceFlush();
+        Interlocked.Exchange(ref _postedSessionChange, 1);
         RequestRefresh(census: true);
-        try
-        {
-            _popup.BeginInvoke(new Action(() =>
-            {
-                if (_exiting) return;
-                _traceFlushPass = 0;
-                _traceFlushTimer.Interval = 40;
-                _traceFlushTimer.Start();
-                RequestMixerRead();
-            }));
-        }
-        catch (InvalidOperationException) { }
     }
 
     private void StreamChanged() => RequestRefresh();
@@ -1005,10 +1003,10 @@ internal sealed class TrayContext : ApplicationContext
         });
     }
 
-    private async Task RefreshStreamCensusAsync(WasapiStreamRateMonitor monitor)
+    private async Task RefreshStreamCensusAsync(WasapiStreamRateMonitor monitor, bool notifyOnCompletion)
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { await Task.Run(monitor.RefreshExistingStreams); }
+        try { await Task.Run(() => monitor.RefreshExistingStreams(notifyOnCompletion)); }
         catch (Exception error)
         {
             Log("Existing-stream snapshot failed: " + error.Message, "Timing");
@@ -1059,6 +1057,11 @@ internal sealed class TrayContext : ApplicationContext
             var censusMs = System.Diagnostics.Stopwatch.GetElapsedTime(censusStarted).TotalMilliseconds;
             if (censusMs >= 250) Log($"Audio refresh timing: device/session census {censusMs:0} ms (capabilities forced={force}).", "Timing");
             _snapshot = snapshot;
+            if (!snapshot.TargetAvailable || snapshot.Error is not null || snapshot.Current is null || snapshot.Mix is null)
+            {
+                _candidateKey = null;
+                _stabilityTimer.Stop();
+            }
             if (_chooseInitialOutput && captureSources && endpointId is null && snapshot.DeviceCensusError is null)
             {
                 var defaults = snapshot.Devices.Where(device => device.IsDefault).Take(2).ToArray();
@@ -1116,15 +1119,15 @@ internal sealed class TrayContext : ApplicationContext
                 // Keep the live listener and its dirty flag. A service trace only
                 // helps if there is a live stream the UI or controller can use.
                 var needStreams = NeedsStreamSnapshot(snapshot.Sources, _popup.Visible, _settings);
-                if (needStreams && _streamCensusTask.IsCompleted && streamMonitor.NeedsExistingStreamRefresh)
-                    _streamCensusTask = RefreshStreamCensusAsync(streamMonitor);
                 // Apple track decisions use the player or catalog monitor, independently
                 // of the existing-stream trace. Other masters still await fresh evidence.
-                var appleTrackCanLead = _settings.CatalogRateDetectionEnabled && snapshot.Sources.Any(source =>
+                var appleTrackCanLead = needStreams && _settings.CatalogRateDetectionEnabled && snapshot.Sources.Any(source =>
                     source.SupportsAutomaticRate && (source.Identity == _settings.SelectedSourceKey
                         || _settings.AppleMusicAutoReadQuality && _settings.FavoriteAutoSwitchEnabled
                             && _playback.Snapshot.AppleMusicPlayback == FavoritePlaybackState.Playing
                             && _settings.IsFavorite(source.Identity)));
+                if (needStreams && _streamCensusTask.IsCompleted && streamMonitor.NeedsExistingStreamRefresh)
+                    _streamCensusTask = RefreshStreamCensusAsync(streamMonitor, notifyOnCompletion: appleTrackCanLead);
                 if (needStreams && !appleTrackCanLead)
                     await _streamCensusTask;
             }
@@ -1379,22 +1382,28 @@ internal sealed class TrayContext : ApplicationContext
             {
                 _candidateKey = key;
                 _candidateSince = System.Diagnostics.Stopwatch.GetTimestamp();
-                // Apple has its own same-track/live-signal preflight below.
-                // Its evidence is revalidated immediately before the write, so an
-                // additional sequential 180 ms timer only delays the same decision.
-                if (!guardAppleWrite)
+                _stabilityTimer.Stop();
+            }
+            // Apple has its own same-track/live-signal preflight below. For other
+            // players, an intervening notification must not restart the whole delay
+            // or allow cached session rows to stand in for the final census.
+            if (!guardAppleWrite)
+            {
+                var remaining = StabilityDelayMs(System.Diagnostics.Stopwatch.GetElapsedTime(_candidateSince));
+                if (remaining > 0)
                 {
                     _status = "Waiting for a stable rate selection…";
-                    _stabilityTimer.Interval = 180;
+                    _stabilityTimer.Interval = remaining;
                     _stabilityTimer.Start();
                     return;
                 }
-            }
-            if (!guardAppleWrite && System.Diagnostics.Stopwatch.GetElapsedTime(_candidateSince) < TimeSpan.FromMilliseconds(180))
-            {
-                _stabilityTimer.Interval = 180;
-                _stabilityTimer.Start();
-                return;
+                if (!captureSources || _censusPending || Volatile.Read(ref _postedCensus) != 0)
+                {
+                    _stabilityTimer.Stop();
+                    _refreshPending = _censusPending = true;
+                    _status = "Checking current audio sessions…";
+                    return;
+                }
             }
             _stabilityTimer.Stop();
 
@@ -1637,6 +1646,8 @@ internal sealed class TrayContext : ApplicationContext
         catch (Exception ex)
         {
             _favoriteAutoPolicy.CancelPendingHandoff();
+            _candidateKey = null;
+            _stabilityTimer.Stop();
             _status = "Refresh failed: " + ex.Message;
             Log(ex.ToString());
         }
@@ -1650,6 +1661,9 @@ internal sealed class TrayContext : ApplicationContext
             }
         }
     }
+
+    internal static int StabilityDelayMs(TimeSpan elapsed) =>
+        (int)Math.Clamp(Math.Ceiling(180 - elapsed.TotalMilliseconds), 0, 180);
 
     internal void PublishAppleFormatConfirmation(long operation, Func<bool> contextCurrent,
         AudioFormatCandidate device, AudioFormatCandidate mix)
@@ -1746,7 +1760,8 @@ internal sealed class TrayContext : ApplicationContext
 
     private void MixerVolumeChanged()
     {
-        if (_exiting || _popup.IsDisposed || Interlocked.Exchange(ref _mixerNotificationPosted, 1) != 0) return;
+        if (!_mixerVisible || _exiting || _suspended || _popup.IsDisposed
+            || Interlocked.Exchange(ref _mixerNotificationPosted, 1) != 0) return;
         try
         {
             _popup.BeginInvoke(new Action(() =>

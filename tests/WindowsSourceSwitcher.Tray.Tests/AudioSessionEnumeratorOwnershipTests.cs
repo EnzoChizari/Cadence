@@ -139,6 +139,25 @@ public sealed class AudioSessionEnumeratorOwnershipTests
         Assert.Contains("closed", enumerator.LastError);
     }
 
+    [Fact]
+    public void ReorderedSessionsKeepMembershipTokenAndDistinctOwners()
+    {
+        var one = Session(Player, 11, "one");
+        var two = Session(Player, 10, "two");
+        var three = Session(Player, 11, "three");
+        one.State = one.State! with { IsActive = false };
+        using var before = new AudioSessionEnumerator(new Store(one, two, three));
+        using var after = new AudioSessionEnumerator(new Store(three, one, two));
+        var source = Assert.Single(before.Enumerate(Endpoint));
+        Assert.True(source.IsActive);
+        Assert.Equal(new[] { 10, 11 }, source.ProcessIds);
+        Assert.Equal(new[] { "one", "two", "three" }, source.SessionInstanceIds);
+        Assert.Equal(source.SessionToken, Assert.Single(after.Enumerate(Endpoint)).SessionToken);
+        var expected = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes("dac\n10:two\n11:one\n11:three"));
+        Assert.Equal(Convert.ToHexString(expected), source.SessionToken);
+    }
+
     private static SessionLease Session(string path, int pid, string instance) => new(new(
         new(Endpoint, SourceIdentity.FromExecutablePath(path), pid, DateTimeOffset.Parse("2026-10-21T00:00:00Z"), path, instance, false),
         Path.GetFileNameWithoutExtension(path), true));

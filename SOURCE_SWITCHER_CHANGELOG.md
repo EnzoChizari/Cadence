@@ -1,5 +1,11 @@
 # Source Switcher changelog
 
+## v1.5.1
+
+- Source Switcher uses less temporary memory when grouping apps and matching Windows audio streams. Moving a volume slider no longer makes the notification worker check every session for expiry.
+- The tray skips a redundant refresh after a completed stream scan and combines bursts of session notifications. Changes during a scan still trigger a retry.
+- A format change now waits only for the remaining stability delay and checks fresh sessions before applying. If the output or session read fails, the next valid reading starts a new stability check. Apple Music keeps its separate playback checks.
+
 ## v1.5.0
 
 - **Filter brief sounds** helps prevent short notifications from changing your DAC format. Regular apps with only Windows audio activity wait two seconds. Favorites, pins and apps reporting media playback keep the half-second delay. Turn the filter off in Settings to restore the previous timing.

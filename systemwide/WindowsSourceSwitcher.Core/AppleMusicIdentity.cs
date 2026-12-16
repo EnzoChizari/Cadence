@@ -20,7 +20,11 @@ public static class AppleMusicIdentity
 
     private static string? TryCanonicalPath(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path) || path.Length > 32767 || path != path.Trim()
+        // Most rows are unrelated apps. Reject them before parsing a Store package path.
+        if (path is null || path.Length > 32767
+            || !(path.EndsWith("AppleMusic.exe", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith("AMPLibraryAgent.exe", StringComparison.OrdinalIgnoreCase))
+            || path != path.Trim()
             || path.Any(char.IsControl)) return null;
         var normalized = path.Replace('/', '\\');
         if (normalized.Length < 4 || !char.IsAsciiLetter(normalized[0]) || normalized[1] != ':'
