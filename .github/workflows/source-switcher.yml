@@ -1,4 +1,4 @@
-name: Source Switcher Windows release
+name: Cadence Windows release
 
 on:
   push:

@@ -243,6 +243,8 @@ internal sealed class AudioSessionMeterSampler(IAudioSessionMeterStore store) : 
     private IAudioSessionMeterEndpoint? _endpoint;
     private readonly Dictionary<VolumeSessionIdentity, IAudioSessionMeterSession> _meters = [];
     private IAudioSessionMeterSession?[][] _bindings = [];
+    private AudioSourcePeak[]? _lastPeaks;
+    private IReadOnlyList<AudioSourcePeak>? _publishedPeaks;
     private string? _error;
     private bool _disposed;
     private bool _needsRebind;
@@ -250,6 +252,8 @@ internal sealed class AudioSessionMeterSampler(IAudioSessionMeterStore store) : 
     public void SetSources(AudioSessionMeterMonitor.MeterRequest? request)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _lastPeaks = null;
+        _publishedPeaks = null;
         if (CanReuse(request)) { _request = request; return; }
         _endpoint?.Dispose();
         _endpoint = null;
@@ -296,12 +300,18 @@ internal sealed class AudioSessionMeterSampler(IAudioSessionMeterStore store) : 
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_request is null) return new("", generation, sequence, sampledAtTimestamp, [], null);
-        var values = new List<AudioSourcePeak>(_request.Sources.Count);
+        // A queued UI frame may still hold the previous list. Copy only on the first
+        // change and never mutate published peaks, even across a generation change.
+        var values = _lastPeaks is null ? new AudioSourcePeak[_request.Sources.Count] : null;
         // Native leases are fixed to the verified session object at reconciliation. A
         // restarted app cannot inherit a meter until a fresh census explicitly binds it.
         for (var sourceIndex = 0; sourceIndex < _request.Sources.Count; sourceIndex++)
         {
             var source = _request.Sources[sourceIndex];
+            var previous = _lastPeaks?[sourceIndex];
+            // A disconnected or unverifiable session needs a new binding. Don't keep
+            // calling a failing COM object at 20 Hz while the other apps are healthy.
+            if (previous?.Error is not null) continue;
             var error = source.Error ?? _error;
             float peak = 0;
             if (error is null)
@@ -323,10 +333,18 @@ internal sealed class AudioSessionMeterSampler(IAudioSessionMeterStore store) : 
                     { error = "A session peak is temporarily unavailable."; break; }
                 }
             }
-            if (error is not null) _needsRebind = true;
-            values.Add(new(source.Identity, source.Sessions, error is null ? peak : null, error));
+            if (error is not null && source.Error is null) _needsRebind = true;
+            float? reading = error is null ? peak : null;
+            if (previous is not null && previous.Peak == reading && previous.Error == error) continue;
+            values ??= (AudioSourcePeak[])_lastPeaks!.Clone();
+            values[sourceIndex] = new(source.Identity, source.Sessions, reading, error);
         }
-        return new(_request.EndpointId, generation, sequence, sampledAtTimestamp, values.AsReadOnly(), _error ?? _request.Error ?? _endpoint?.Error);
+        if (values is not null)
+        {
+            _lastPeaks = values;
+            _publishedPeaks = Array.AsReadOnly(values);
+        }
+        return new(_request.EndpointId, generation, sequence, sampledAtTimestamp, _publishedPeaks!, _error ?? _request.Error ?? _endpoint?.Error);
     }
 
     private bool CanReuse(AudioSessionMeterMonitor.MeterRequest? request)
@@ -339,9 +357,12 @@ internal sealed class AudioSessionMeterSampler(IAudioSessionMeterStore store) : 
         {
             var next = request.Sources[index];
             var previous = _request.Sources[index];
-            if (next.Error is not null || previous.Error is not null
+            if (next.Error != previous.Error
                 || !StringComparer.OrdinalIgnoreCase.Equals(next.Identity, previous.Identity)
                 || !next.Sessions.SequenceEqual(previous.Sessions)) return false;
+            // This source was deliberately left unbound (e.g. a shared session).
+            // It should not force healthy meters to reopen on every identical census.
+            if (next.Error is not null) continue;
             foreach (var identity in next.Sessions)
                 if (!_meters.TryGetValue(identity, out var meter)
                     || !AudioSessionVolumeController.Matches(meter.Identity, identity)) return false;
@@ -354,7 +375,16 @@ internal sealed class AudioSessionMeterSampler(IAudioSessionMeterStore store) : 
         if (_disposed) return;
         _disposed = true;
         try { _endpoint?.Dispose(); }
-        finally { _endpoint = null; _meters.Clear(); _bindings = []; store.Dispose(); }
+        finally
+        {
+            _endpoint = null;
+            _meters.Clear();
+            _bindings = [];
+            _lastPeaks = null;
+            _publishedPeaks = null;
+            _request = null;
+            store.Dispose();
+        }
     }
 }
 

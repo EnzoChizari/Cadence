@@ -2,7 +2,7 @@
 
 This optional extension supplies decoder-reader evidence for **one tab you explicitly follow**. It uses Firefox/Zen's privileged `mozRequestDebugInfo().decoder.reader.audioRate`, not the Windows mixer, browser sink, a catalog, or audio-spectrum guessing. Decoder evidence does not establish the tab's exact Windows audio session, physical DAC routing, bit-perfect playback, or absence of browser processing/resampling.
 
-The native bridge and browser integration must be enabled in DX5 Source Switcher. The host name is `local.dx5_source_switcher`; its manifest must allow only `dx5-native-rate-probe@local.invalid`. Native-host registration is handled by the application/setup instructions, not by this extension. No browser preferences, normal user profile, OS DLLs or drivers are changed by this folder.
+The native bridge and browser integration must be enabled in Cadence. The host name is `local.dx5_source_switcher`; its manifest must allow only `dx5-native-rate-probe@local.invalid`. Native-host registration is handled by the application/setup instructions, not by this extension. No browser preferences, normal user profile, OS DLLs or drivers are changed by this folder.
 
 ## Load and follow
 

@@ -8,7 +8,7 @@ namespace WindowsSourceSwitcher.Tray;
 
 internal static class Program
 {
-    internal const string ProductName = "Source Switcher";
+    internal const string ProductName = "Cadence";
     internal static string DisplayVersion { get; } = typeof(Program).Assembly.GetName().Version is { } version
         ? version.ToString(3) : string.Empty;
 

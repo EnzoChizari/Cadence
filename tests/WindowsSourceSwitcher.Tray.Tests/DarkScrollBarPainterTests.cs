@@ -8,6 +8,69 @@ namespace WindowsSourceSwitcher.Tray.Tests;
 
 public sealed class DarkScrollBarPainterTests
 {
+    [Fact]
+    public void CheckForUpdatesKeepsTheLiveSettingsTrackDarkThroughRelayout() => OnSta(() =>
+    {
+        if (SystemInformation.HighContrast) return;
+        using var owner = new Form { ClientSize = new Size(525, 540), ShowInTaskbar = false };
+        var settings = new ControlsSettingsView(showUpdates: true);
+        owner.Controls.Add(settings);
+        MinimalDarkTheme.Apply(owner);
+        owner.Show();
+        Application.DoEvents();
+        var check = FindCheckButton(settings)!;
+        var checks = 0;
+        settings.UpdateCheckRequested += () =>
+        {
+            checks++;
+            settings.SetUpdateStatus("Checking GitHub…", false, false);
+        };
+        foreach (var result in new[] { "Cadence is up to date.", "A new release is available.",
+            "Could not check GitHub. Check your connection and repository access, then try again." })
+        {
+            check.Focus();
+            check.PerformClick();
+            Assert.False(check.Enabled);
+            CheckTrack();
+            settings.SetUpdateStatus(result, true, result.Contains("available"));
+            CheckTrack();
+        }
+        Assert.Equal(3, checks);
+        settings.AutoScrollPosition = new Point(0, 120);
+        CheckTrack();
+        var position = settings.AutoScrollPosition;
+        Assert.True(position.Y < 0);
+        settings.SetUpdateStatus("Cadence is up to date.", true, false);
+        CheckTrack();
+        Assert.Equal(position, settings.AutoScrollPosition);
+        settings.SetUpdateStatus("Checking GitHub…", false, false);
+        owner.Close();
+        Application.DoEvents();
+
+        static Button? FindCheckButton(Control root)
+        {
+            if (root is Button { Text: "Check for updates" } button) return button;
+            foreach (Control child in root.Controls)
+                if (FindCheckButton(child) is { } found) return found;
+            return null;
+        }
+
+        void CheckTrack()
+        {
+            Application.DoEvents();
+            // PrintWindow sends WM_PRINT, which would fix the very pixels being tested.
+            Assert.True(settings.VerticalScroll.Visible);
+            var dc = GetWindowDC(settings.Handle);
+            try
+            {
+                var color = GetPixel(dc, settings.ClientSize.Width + 2, settings.Height / 2);
+                // A window obscured by another test can have no readable screen pixel.
+                if (color != uint.MaxValue) Assert.Equal(0x242424u, color);
+            }
+            finally { ReleaseDC(settings.Handle, dc); }
+        }
+    });
+
     [Theory]
     [InlineData(1f)]
     [InlineData(1.25f)]
@@ -128,6 +191,9 @@ public sealed class DarkScrollBarPainterTests
         public uint State, Arrow1, Page1, Thumb, Page2, Arrow2;
     }
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc, int x, int y);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
     [DllImport("user32.dll")] private static extern bool GetScrollBarInfo(IntPtr window, int id, ref ScrollInfo info);
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr value, IntPtr data);

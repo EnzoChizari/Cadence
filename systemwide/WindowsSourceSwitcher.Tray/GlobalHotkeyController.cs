@@ -195,7 +195,7 @@ internal sealed class GlobalHotkeyController : IDisposable
 
         public NativeHotkeyWindow() => CreateHandle(new CreateParams
         {
-            Caption = "DX5 global hotkeys",
+            Caption = "Cadence global hotkeys",
             Parent = new IntPtr(-3) // HWND_MESSAGE: never visible or included in task switching.
         });
 

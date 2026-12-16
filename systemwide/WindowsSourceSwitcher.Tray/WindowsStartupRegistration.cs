@@ -64,7 +64,7 @@ internal sealed class WindowsStartupRegistration(string executable, string taskN
             throw new InvalidOperationException("The startup executable must exist at its installed location.");
         XElement E(string name, object? value) => new(Ns + name, value);
         return new XElement(Ns + "Task", new XAttribute("version", "1.2"),
-            E("RegistrationInfo", E("Description", "Source Switcher: start minimized at sign-in.")),
+            E("RegistrationInfo", E("Description", "Start Cadence minimized at sign-in.")),
             E("Triggers", E("LogonTrigger", new[] { E("Enabled", "true"), E("UserId", sid) })),
             E("Principals", new XElement(Ns + "Principal", new XAttribute("id", "Author"),
                 E("UserId", sid), E("LogonType", "InteractiveToken"), E("RunLevel", "LeastPrivilege"))),
@@ -77,8 +77,8 @@ internal sealed class WindowsStartupRegistration(string executable, string taskN
 
     private static void ValidateLauncher(string executable)
     {
-        if (Path.GetFileName(executable) is not ("SourceSwitcher.exe" or "WindowsSourceSwitcher.Tray.exe"))
-            throw new InvalidOperationException("Run SourceSwitcher.exe to configure startup.");
+        if (Path.GetFileName(executable) is not (PortableUpdateInstaller.Launcher or PortableUpdateInstaller.LegacyLauncher or "WindowsSourceSwitcher.Tray.exe"))
+            throw new InvalidOperationException("Run Cadence.exe to configure startup.");
     }
 
     internal static void ValidateTask(string xml, string executable, string userSid)
@@ -90,14 +90,15 @@ internal sealed class WindowsStartupRegistration(string executable, string taskN
         var triggers = task.Element(Ns + "Triggers")?.Elements().ToArray() ?? [];
         var command = actions.Length == 1 ? (string?)actions[0].Element(Ns + "Command") : null;
         if (actions.Length != 1 || actions[0].Name != Ns + "Exec" || command is null || !Path.IsPathFullyQualified(command)
-            || !string.Equals(Path.GetFullPath(command), Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(PortableUpdateInstaller.InstallationIdentity(command),
+                PortableUpdateInstaller.InstallationIdentity(executable), StringComparison.OrdinalIgnoreCase)
             || ((string?)actions[0].Element(Ns + "Arguments"))?.Trim() != "--background"
             || (string?)principal?.Element(Ns + "LogonType") != "InteractiveToken"
             || !SameUser((string?)principal?.Element(Ns + "UserId"), userSid)
             || triggers.Length != 1 || triggers[0].Name != Ns + "LogonTrigger"
             || !SameUser((string?)triggers[0].Element(Ns + "UserId"), userSid)
             || (string?)triggers[0].Element(Ns + "Enabled") == "false")
-            throw new InvalidOperationException("The existing Source Switcher login task belongs to another installation, user or startup configuration. It was left unchanged.");
+            throw new InvalidOperationException("The existing Cadence login task belongs to another installation, user or startup configuration. It was left unchanged.");
     }
 
     private static bool SameUser(string? account, string sid)

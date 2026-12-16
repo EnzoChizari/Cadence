@@ -166,6 +166,7 @@ internal static class MinimalDarkTheme
     private static void HandleDestroyed(object? sender, EventArgs args)
     {
         if (sender is not Control control || !Attachments.TryGetValue(control, out var attachment)) return;
+        attachment.ScrollRedrawQueued = false;
         attachment.ScrollBars?.Dispose();
         attachment.ScrollBars = null;
         attachment.Header?.Dispose();
@@ -237,8 +238,30 @@ internal static class MinimalDarkTheme
     {
         public bool Wired;
         public bool ChromeQueued;
+        public bool ScrollRedrawQueued;
         public DarkScrollBarPainter? ScrollBars;
         public DarkListHeader? Header;
+    }
+
+    internal static void QueueScrollRedraw(ScrollableControl control)
+    {
+        // AutoScroll can repaint the native track after Layout without a WM_NCPAINT,
+        // for example when the update message changes size. Redraw only this control
+        // once the nested layout passes have finished.
+        if (!control.IsHandleCreated || !control.Visible || control.Disposing
+            || !Attachments.TryGetValue(control, out var state) || state.ScrollRedrawQueued
+            || state.ScrollBars is not { } painter || SystemInformation.HighContrast) return;
+        state.ScrollRedrawQueued = true;
+        try
+        {
+            control.BeginInvoke(new Action(() =>
+            {
+                if (state.ScrollBars != painter) return;
+                state.ScrollRedrawQueued = false;
+                if (!control.IsDisposed && control.Visible) painter.Redraw();
+            }));
+        }
+        catch (InvalidOperationException) { state.ScrollRedrawQueued = false; }
     }
 
     private static void WindowChromeChanged(object? sender, EventArgs args)

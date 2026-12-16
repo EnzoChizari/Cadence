@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible problem in Source Switcher
+about: Report a reproducible problem in Cadence
 title: "[Bug] "
 labels: bug
 assignees: ""

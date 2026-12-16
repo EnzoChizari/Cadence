@@ -21,10 +21,12 @@ internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, 
     {
         using var response = await SendAsync(Api + "latest", "application/vnd.github+json", token, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var body = new MemoryStream();
-        await CopyBoundedAsync(stream, body, 1024 * 1024, cancellationToken);
-        return ReadRelease(body.ToArray(), installed);
+        await CopyBoundedAsync(stream, body, 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        // ReadRelease parses synchronously. Expose only the bytes actually received
+        // and avoid copying the entire feed into another array on each update check.
+        return ReadRelease(body.GetBuffer().AsMemory(0, (int)body.Length), installed);
     }
 
     internal static PortableRelease? ReadRelease(ReadOnlyMemory<byte> response, Version installed)
@@ -36,12 +38,14 @@ internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, 
         if (tag is null || !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version)
             || version.Build < 0 || version.Revision >= 0 || version.ToString(3) != tag[1..]
             || version <= new Version(installed.Major, installed.Minor, Math.Max(0, installed.Build))) return null;
-        var versionedName = $"SourceSwitcher-v{version.ToString(3)}-win-x64.zip";
+        var versionedName = $"Cadence-v{version.ToString(3)}-win-x64.zip";
+        var previousName = $"SourceSwitcher-v{version.ToString(3)}-win-x64.zip";
         foreach (var asset in release.GetProperty("assets").EnumerateArray()
-            .OrderByDescending(asset => asset.GetProperty("name").GetString() == versionedName))
+            .OrderByDescending(asset => asset.GetProperty("name").GetString() == versionedName)
+            .ThenByDescending(asset => asset.GetProperty("name").GetString() == previousName))
         {
             var name = asset.GetProperty("name").GetString();
-            if ((name != versionedName && name != LegacyAssetName) || asset.GetProperty("state").GetString() != "uploaded") continue;
+            if ((name != versionedName && name != previousName && name != LegacyAssetName) || asset.GetProperty("state").GetString() != "uploaded") continue;
             var digest = asset.GetProperty("digest").GetString();
             var id = asset.GetProperty("id").GetInt64();
             var size = asset.GetProperty("size").GetInt64();
@@ -64,10 +68,10 @@ internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, 
         var url = Api + "assets/" + release.AssetId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         using var response = await SendAsync(url, "application/octet-stream", token, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        await CopyBoundedAsync(source, file, release.Bytes, cancellationToken, hash, progress);
+        await CopyBoundedAsync(source, file, release.Bytes, cancellationToken, hash, progress).ConfigureAwait(false);
         if (file.Length != release.Bytes) throw new InvalidDataException("The update download is incomplete.");
         if (!CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(), Convert.FromHexString(release.Sha256)))
             throw new InvalidDataException("The update checksum does not match GitHub.");
@@ -95,7 +99,7 @@ internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, 
     private static HttpRequestMessage Request(string url, string accept, string? token)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.UserAgent.ParseAdd("SourceSwitcher");
+        request.Headers.UserAgent.ParseAdd(Program.ProductName);
         request.Headers.Accept.ParseAdd(accept);
         if (!string.IsNullOrWhiteSpace(token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -105,15 +109,17 @@ internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, 
     private static async Task CopyBoundedAsync(Stream source, Stream target, long limit, CancellationToken cancellationToken,
         IncrementalHash? hash = null, IProgress<int>? progress = null)
     {
-        var buffer = new byte[65536];
+        // Keep large transfers efficient without reserving a download-sized buffer
+        // for a small release metadata response.
+        var buffer = new byte[hash is null ? 8192 : 65536];
         long total = 0;
         var reported = 0;
         int count;
-        while ((count = await source.ReadAsync(buffer, cancellationToken)) != 0)
+        while ((count = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
         {
             total += count;
             if (total > limit) throw new InvalidDataException("The GitHub response is larger than expected.");
-            await target.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+            await target.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
             hash?.AppendData(buffer, 0, count);
             var percent = (int)(total * 100 / limit);
             if (progress is not null && percent > reported && percent < 100)

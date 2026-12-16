@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Source Switcher Tab Link",
-  "version": "0.5.1",
+  "name": "Cadence Tab Link",
+  "version": "0.5.2",
   "minimum_chrome_version": "119",
-  "description": "Follow Chrome or Helium media, including permitted embedded players, with Source Switcher.",
+  "description": "Follow Chrome or Helium media, including permitted embedded players, with Cadence.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7r0KHer2P+JpOG8ghe21LkEZAw2iqbDLh7bNylnu98lB2AsJfqSese8S+7++BClQ7k5g17c7HNc7fZ5Yheq3eH1YXjMlMQrRv1Dnue04z+o/aClRvbpCGkeRkOgxuqdZlIJhxWhBGqJXdrlhaeNMijb/tEbhqcqIp/3kpzbIVp0PyvcK2RP9T9ZLQwNbmudhbzbQP8QBLYfOcfqkAQY2EQaum4hQJy2v5OxX09hBkjjVBzF/7qtu91VQuwPStIJrY3ShhXKRMBJ+byzB33uMxYc94nwAWyL9cgv0GHM+CpkhpQAILnEIOdxsaBb5WY7ztQj8WFNdDt6AmVar+lvhVQIDAQAB",
   "permissions": ["nativeMessaging", "tabs", "activeTab", "scripting"],
   "optional_permissions": ["webNavigation"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Source Switcher Tab Link", "default_popup": "popup.html" },
+  "action": { "default_title": "Cadence Tab Link", "default_popup": "popup.html" },
   "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
 }

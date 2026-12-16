@@ -1,4 +1,11 @@
-# Source Switcher changelog
+# Cadence changelog
+
+## v1.5.2
+
+- **Source Switcher is now Cadence.** Your settings, startup task and shortcuts carry over. For a new installation, download the Cadence ZIP and run Cadence.exe. The SourceSwitcher download is the same build for older updaters.
+- Fixed the white Settings scrollbar that could appear after **Check for updates**, while download progress changed, or when focus moved the page. The dark track now follows the current scroll position.
+- Update checks use a smaller buffer and avoid an extra copy of the release information.
+- The mixer uses less temporary memory when levels stay steady. A shared session no longer forces other meters to reopen every second. If a meter fails, the mixer waits for a fresh session check before retrying it. Other apps keep updating at the normal rate.
 
 ## v1.5.1
 

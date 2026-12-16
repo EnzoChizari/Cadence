@@ -45,7 +45,7 @@ public sealed class DiagnosticsPresentationTests
     {
         var text = DiagnosticsPresentation.FormatSnapshot(new([], []));
 
-        Assert.Contains("Source Switcher diagnostics", text);
+        Assert.Contains("Cadence diagnostics", text);
         Assert.DoesNotContain("kHz", text);
         Assert.DoesNotContain("bit-perfect", text);
     }

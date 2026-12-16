@@ -11,6 +11,30 @@ public sealed class WindowsStartupRegistrationTests
     private const string Sid = "S-1-5-21-111-222-333-1001";
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
     [Fact]
+    public void CadenceAndTheOldLauncherShareOnlyTheSamePortableInstallation()
+    {
+        WithLauncher(legacy =>
+        {
+            var directory = Path.GetDirectoryName(legacy)!;
+            var current = Path.Combine(directory, "Cadence.exe");
+            var marker = Path.Combine(directory, PortableUpdateInstaller.Marker);
+            File.Copy(legacy, current);
+            try
+            {
+                var task = WindowsStartupRegistration.CreateDefinition(legacy, Sid);
+                Assert.Throws<InvalidOperationException>(() => WindowsStartupRegistration.ValidateTask(task, current, Sid));
+                File.WriteAllText(marker, "1.5.2");
+                WindowsStartupRegistration.ValidateTask(task, current, Sid);
+                WindowsStartupRegistration.ValidateTask(WindowsStartupRegistration.CreateDefinition(current, Sid), legacy, Sid);
+                Assert.Equal(legacy, PortableUpdateInstaller.InstallationIdentity(current));
+                Assert.Throws<InvalidOperationException>(() => WindowsStartupRegistration.ValidateTask(task,
+                    Path.Combine(directory, "other", "Cadence.exe"), Sid));
+            }
+            finally { File.Delete(marker); File.Delete(current); }
+        });
+    }
+
+    [Fact]
     public void NewLoginTaskIsCurrentUserMinimizedAndDoesNotRequestElevation()
     {
         WithLauncher(path =>

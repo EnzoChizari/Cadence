@@ -7,16 +7,28 @@ namespace WindowsSourceSwitcher.Tray;
 internal static class PortableUpdateInstaller
 {
     internal const string Marker = "source-switcher-portable.txt";
-    private const string Launcher = "SourceSwitcher.exe";
+    internal const string Launcher = "Cadence.exe";
+    internal const string LegacyLauncher = "SourceSwitcher.exe";
     private static string InstallFolder => Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
 
-    public static bool CanInstall => string.Equals(Environment.ProcessPath, Path.Combine(InstallFolder, Launcher), StringComparison.OrdinalIgnoreCase)
+    public static bool CanInstall => Environment.ProcessPath is { } path
+        && string.Equals(InstallationIdentity(path), Path.Combine(InstallFolder, LegacyLauncher), StringComparison.OrdinalIgnoreCase)
         && File.Exists(Path.Combine(InstallFolder, Marker)) && Directory.GetParent(InstallFolder) is not null;
+
+    // Keep the same login task and shutdown signal for both names in one portable
+    // installation. Never treat a copy in another folder as this installation.
+    internal static string InstallationIdentity(string executable)
+    {
+        var path = Path.GetFullPath(executable);
+        if (!string.Equals(Path.GetFileName(path), Launcher, StringComparison.OrdinalIgnoreCase)) return path;
+        var directory = Path.GetDirectoryName(path)!;
+        return File.Exists(Path.Combine(directory, Marker)) ? Path.Combine(directory, LegacyLauncher) : path;
+    }
 
     public static async Task PrepareAndScheduleAsync(GitHubUpdateFeed feed, PortableRelease release, CancellationToken cancellationToken,
         IProgress<int>? progress = null)
     {
-        if (!CanInstall) throw new InvalidOperationException("Install the full Source Switcher portable bundle first.");
+        if (!CanInstall) throw new InvalidOperationException("Install the full Cadence portable bundle first.");
         var install = InstallFolder;
         var parent = Directory.GetParent(install)!.FullName;
         if (File.GetAttributes(install).HasFlag(FileAttributes.ReparsePoint))
@@ -76,7 +88,7 @@ internal static class PortableUpdateInstaller
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             item.ExtractToFile(target);
         }
-        foreach (var name in new[] { Launcher, Marker, "coreclr.dll", "WindowsSourceSwitcher.Tray.dll", "WindowsSourceSwitcher.Tray.runtimeconfig.json" })
+        foreach (var name in new[] { Launcher, LegacyLauncher, Marker, "coreclr.dll", "WindowsSourceSwitcher.Tray.dll", "WindowsSourceSwitcher.Tray.runtimeconfig.json" })
             if (!File.Exists(Path.Combine(stage, name))) throw new InvalidDataException("The update package is incomplete.");
         if (!string.Equals(File.ReadAllText(Path.Combine(stage, Marker)).Trim(), version.ToString(3), StringComparison.Ordinal))
             throw new InvalidDataException("The package version does not match the release.");
@@ -100,7 +112,7 @@ internal static class PortableUpdateInstaller
             $moved = $false
             try {
                 $oldProcess = Get-Process -Id $old -ErrorAction SilentlyContinue
-                if ($oldProcess -and -not $oldProcess.WaitForExit(45000)) { throw 'Source Switcher did not exit in time.' }
+                if ($oldProcess -and -not $oldProcess.WaitForExit(45000)) { throw 'Cadence did not exit in time.' }
                 for ($attempt = 0; $attempt -lt 20; $attempt++) {
                     try { [IO.Directory]::Move($install, $backup); $moved = $true; break }
                     catch [IO.IOException] { if ($attempt -eq 19) { throw }; Start-Sleep -Milliseconds 300 }
@@ -108,7 +120,7 @@ internal static class PortableUpdateInstaller
                 [IO.Directory]::Move($stage, $install)
                 $app = Start-Process -FilePath (Join-Path $install $launcher) -ArgumentList '--background' -WorkingDirectory $install -WindowStyle Hidden -PassThru -ErrorAction Stop
                 if ($app.WaitForExit(6000) -and $app.ExitCode -ne 0) {
-                    throw "Source Switcher failed to start (exit code $($app.ExitCode))."
+                    throw "Cadence failed to start (exit code $($app.ExitCode))."
                 }
             } catch {
                 $message = $_.Exception.Message
@@ -122,7 +134,7 @@ internal static class PortableUpdateInstaller
                     Start-Process -FilePath (Join-Path $install $launcher) -WorkingDirectory $install -WindowStyle Hidden -ErrorAction SilentlyContinue
                 }
                 Add-Type -AssemblyName System.Windows.Forms
-                [void][Windows.Forms.MessageBox]::Show($message, 'Source Switcher update failed')
+                [void][Windows.Forms.MessageBox]::Show($message, 'Cadence update failed')
             }
             """;
         var options = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))

@@ -24,7 +24,7 @@ internal sealed class InstanceShutdownSignal : IDisposable
     {
         get
         {
-            var path = Path.GetFullPath(Environment.ProcessPath!).ToUpperInvariant();
+            var path = PortableUpdateInstaller.InstallationIdentity(Environment.ProcessPath!).ToUpperInvariant();
             using var user = WindowsIdentity.GetCurrent();
             var scope = path + "|" + user.User!.Value;
             return @"Local\SourceSwitcher.Shutdown." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));

@@ -9,10 +9,11 @@
     <Nullable>enable</Nullable>
     <RootNamespace>WindowsSourceSwitcher.Tray</RootNamespace>
     <AssemblyName>WindowsSourceSwitcher.Tray</AssemblyName>
-    <Version>1.5.1</Version>
+    <Version>1.5.2</Version>
     <ApplicationIcon>Assets/TrayMixerBlack.ico</ApplicationIcon>
-    <Product>Source Switcher</Product>
-    <Description>Experimental shared-mode master-source tray controller based on WindowsLosslessSwitcher.</Description>
+    <Product>Cadence</Product>
+    <AssemblyTitle>Cadence</AssemblyTitle>
+    <Description>Cadence follows the selected app's audio format on a Windows playback device.</Description>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup>

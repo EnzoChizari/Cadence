@@ -34,7 +34,11 @@ foreach ($library in $deps.targets[$target].Values) {
     }
 }
 
-$nativeFiles = @('SourceSwitcher.exe', 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll',
+if ((Get-FileHash -LiteralPath (Join-Path $root 'Cadence.exe')).Hash -ne
+    (Get-FileHash -LiteralPath (Join-Path $root 'SourceSwitcher.exe')).Hash) {
+    throw 'The compatibility launcher must match Cadence.exe.'
+}
+$nativeFiles = @('Cadence.exe', 'SourceSwitcher.exe', 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll',
     'vcruntime140_cor3.dll', 'amd64/KernelTraceControl.dll', 'amd64/msdia140.dll')
 foreach ($name in $nativeFiles) {
     $path = Join-Path $root $name

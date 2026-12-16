@@ -1,8 +1,11 @@
-Source Switcher for Windows x64
+Cadence for Windows x64
+
+Source Switcher is now Cadence. Run Cadence.exe. Keep SourceSwitcher.exe
+in the same folder for existing Windows startup tasks and shortcuts.
 
 For 64-bit Intel and AMD Windows PCs. Tested on Windows 11 x64.
 
-1. Extract the entire ZIP to a folder. Open SourceSwitcher.exe
+1. Extract the entire ZIP to a folder. Open Cadence.exe
    from that folder. The ZIP includes the .NET Desktop runtime and the app's
    native libraries. Your DAC needs to appear as a Windows playback device.
    If an older copy is running, exit it from the tray first.
@@ -46,7 +49,7 @@ saved per Windows user. Right-click the tray icon and check Start with Windows
 to start minimized when you sign in; uncheck it to disable startup. Existing
 login-task permissions are preserved. To launch hidden yourself, use --background.
 
-Updates: Source Switcher checks GitHub at startup and every 30 minutes while
+Updates: Cadence checks GitHub at startup and every 30 minutes while
 running. Open Settings >
 Updates to check again. Select Update to review the changelog, then Close
 or Update to download and install it. The app restarts after installation.

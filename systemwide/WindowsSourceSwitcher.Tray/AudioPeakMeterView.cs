@@ -69,10 +69,13 @@ internal sealed class AudioPeakMeterView : Control
     {
         var oldLevel = LevelText;
         var oldFraction = DisplayFraction;
+        var oldDecibels = _envelope.Decibels;
+        var wasAvailable = IsAvailable;
         _unavailableReason = error;
         _envelope.Update(error is null ? peak : null, timestamp);
-        _levelText = !_envelope.IsAvailable ? "Unavailable" : _envelope.IsQuiet ? "Quiet"
-            : _envelope.Decibels.ToString("0.0", CultureInfo.InvariantCulture) + " dBFS";
+        if (wasAvailable != IsAvailable || oldDecibels != _envelope.Decibels)
+            _levelText = !IsAvailable ? "Unavailable" : _envelope.IsQuiet ? "Quiet"
+                : _envelope.Decibels.ToString("0.0", CultureInfo.InvariantCulture) + " dBFS";
         if (oldLevel != LevelText || oldFraction != DisplayFraction) Invalidate();
     }
 

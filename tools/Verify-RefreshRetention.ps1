@@ -17,7 +17,7 @@ $appDirectory = Split-Path -Parent $app
 foreach ($library in @('NAudio.Core.dll','NAudio.Wasapi.dll','WindowsSourceSwitcher.WindowsShared.dll')) {
     Add-Type -Path (Join-Path $appDirectory $library)
 }
-$process = Get-Process -Name WindowsSourceSwitcher.Tray -ErrorAction Stop |
+$process = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($app)) -ErrorAction Stop |
     Where-Object { $_.Path -eq $app } | Select-Object -First 1
 if (-not $process) { throw 'The specified tray app is not running.' }
 $controller = [WindowsLosslessSwitcher.Services.CoreAudioEndpointController]::new()
@@ -35,7 +35,7 @@ $controlType = [Windows.Automation.ControlType]
 function Get-Popup {
     $condition = [Windows.Automation.PropertyCondition]::new($ui::ProcessIdProperty,[int]$process.Id)
     foreach ($window in $ui::RootElement.FindAll($scope::Children,$condition)) {
-        if ($window.Current.Name.StartsWith('DX5 Source Switcher')) { return $window }
+        if ($window.Current.Name.StartsWith('Cadence')) { return $window }
     }
     throw 'Open the tray popup before running the live regression test.'
 }

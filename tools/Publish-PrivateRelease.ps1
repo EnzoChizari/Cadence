@@ -18,14 +18,14 @@ if ([IO.Path]::GetFileName($portable) -cne $prefix -or
     (Get-Content -LiteralPath (Join-Path $portable 'source-switcher-portable.txt') -Raw) -cne $version) {
     throw "Use the complete friend distribution in a folder named $prefix."
 }
-$packageName = "SourceSwitcher-v$version-win-x64.zip"
+$packageName = "Cadence-v$version-win-x64.zip"
 $package = Join-Path $packageRoot $packageName
 $source = Join-Path $portable 'Corresponding-source.zip'
 if ((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $source)) { throw 'Choose a fresh package folder and portable build.' }
 
 if ($FromActions) {
     if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne $slug -or $env:GITHUB_REF -cne 'refs/heads/main') {
-        throw 'Automatic publishing is restricted to the Source Switcher repository main branch.'
+        throw 'Automatic publishing is restricted to the Cadence repository main branch.'
     }
     $token = $env:GITHUB_TOKEN
     $commit = $env:GITHUB_SHA
@@ -39,7 +39,7 @@ if ($FromActions) {
 if (!$token) { throw 'GitHub credentials are unavailable.' }
 $headers = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
 $repository = Invoke-RestMethod $api -Headers $headers -TimeoutSec 30
-if ($repository.full_name -cne $slug) { throw 'GitHub did not confirm the intended Source Switcher repository.' }
+if ($repository.full_name -cne $slug) { throw 'GitHub did not confirm the intended Cadence repository.' }
 if (!$FromActions) {
     $commit = (Invoke-RestMethod "$api/git/ref/heads/main" -Headers $headers -TimeoutSec 30).object.sha
 }
@@ -62,7 +62,7 @@ if ($LASTEXITCODE -ne 0) { throw 'The published commit is missing locally.' }
 $changed = @(git -C $repo diff --name-only $commit -- $paths)
 if ($LASTEXITCODE -ne 0 -or $changed) { throw 'Build from the source revision on private main.' }
 
-git -C $repo archive --format=zip --prefix=SourceSwitcher-source/ "--output=$source" $commit
+git -C $repo archive --format=zip --prefix=Cadence-source/ "--output=$source" $commit
 if ($LASTEXITCODE -ne 0) { throw 'Could not archive the corresponding source.' }
 try {
     [IO.Compression.ZipFile]::CreateFromDirectory($portable, $package, [IO.Compression.CompressionLevel]::Optimal, $true)
@@ -70,7 +70,7 @@ try {
     Remove-Item -LiteralPath $source
 }
 $digest = 'sha256:' + (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
-$draft = @{ tag_name = $tag; target_commitish = $commit; name = "Source Switcher $tag"; draft = $true;
+$draft = @{ tag_name = $tag; target_commitish = $commit; name = "Cadence $tag"; draft = $true;
     prerelease = $false; body = $notes }
 $releases = Invoke-RestMethod "$api/releases?per_page=100" -Headers $headers -TimeoutSec 30
 $release = $releases | Where-Object { $_.tag_name -ceq $tag } | Select-Object -First 1
@@ -81,9 +81,9 @@ if ($release) {
 } else {
     $release = Invoke-RestMethod "$api/releases" -Method Post -Headers $headers -ContentType 'application/json' -Body ($draft | ConvertTo-Json) -TimeoutSec 30
 }
-$assetNames = @($packageName)
-# Transition releases remain discoverable by builds that know only the previous asset name.
-if ($version -in '1.3.1', '1.3.2') { $assetNames += 'SourceSwitcher-win-x64.zip' }
+# Both names serve identical bytes. Keep the internal folder name compatible with
+# older installations that validate the ZIP prefix before applying an update.
+$assetNames = @($packageName, "SourceSwitcher-v$version-win-x64.zip")
 $packageBytes = (Get-Item -LiteralPath $package).Length
 foreach ($assetName in $assetNames) {
     $asset = $release.assets | Where-Object { $_.name -ceq $assetName } | Select-Object -First 1

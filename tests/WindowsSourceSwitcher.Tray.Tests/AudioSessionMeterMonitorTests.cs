@@ -106,6 +106,46 @@ public sealed class AudioSessionMeterMonitorTests
     }
 
     [Fact]
+    public void StablePeaksShareOnlyImmutableValuesAndEveryFrameReadsLiveLevels()
+    {
+        var first = Session("one", .3f);
+        var second = Session("two", 0, @"C:\Apps\other.exe");
+        using var sampler = Sampler(out _, first, second);
+        var initial = sampler.Sample(1, 1, 100);
+        var unchanged = sampler.Sample(1, 2, 200);
+        Assert.Same(initial.Sources, unchanged.Sources);
+        Assert.Equal(2, unchanged.Sequence);
+        Assert.Equal(200, unchanged.SampledAtTimestamp);
+        second.Value = .8f;
+        var changed = sampler.Sample(1, 3, 300);
+        Assert.Same(initial.Sources[0], changed.Sources[0]);
+        Assert.Equal(0f, initial.Sources[1].Peak);
+        Assert.Equal(.8f, changed.Sources[1].Peak);
+        Assert.Equal(3, first.Reads);
+        Assert.Equal(3, second.Reads);
+    }
+
+    [Fact]
+    public void FailedMeterWaitsForRebindingWhileHealthyMetersContinue()
+    {
+        var failed = Session("one", .3f);
+        var healthy = Session("two", .4f, @"C:\Apps\other.exe");
+        using var sampler = Sampler(out _, failed, healthy);
+        failed.Error = new COMException("Session expired");
+        var frame = sampler.Sample(1, 1, 100);
+        failed.Error = null;
+        healthy.Value = .7f;
+        var next = sampler.Sample(1, 2, 200);
+        Assert.Null(next.Sources[0].Peak);
+        Assert.NotNull(next.Sources[0].Error);
+        Assert.Equal(1, failed.Reads);
+        Assert.Equal(.7f, next.Sources[1].Peak);
+        sampler.SetSources(Request(Census(failed, healthy)));
+        Assert.Equal(.3f, sampler.Sample(2, 3, 300).Sources[0].Peak);
+        Assert.Null(frame.Sources[0].Peak);
+    }
+
+    [Fact]
     public void SamplingDoesNotReenumerateSessionsOrReopenEndpoint()
     {
         var session = Session("one", .3f);
@@ -255,6 +295,29 @@ public sealed class AudioSessionMeterMonitorTests
         sampler.SetSources(Request(census));
         Assert.Null(Assert.Single(sampler.Sample(1, 1, 1).Sources).Peak);
         Assert.Equal(0, store.Opens);
+    }
+
+    [Fact]
+    public void UnchangedSharedSessionDoesNotForceHealthyMetersToReopen()
+    {
+        var shared = Session("shared", .3f);
+        shared.Identity = shared.Identity with { IsSharedAcrossProcesses = true };
+        var healthy = Session("music", .5f, @"C:\Apps\music.exe");
+        using var sampler = Sampler(out var store, shared, healthy);
+        for (var index = 0; index < 10; index++)
+        {
+            sampler.SetSources(Request(Census(shared, healthy)));
+            var frame = sampler.Sample(index, index, index);
+            Assert.Null(frame.Sources[0].Peak);
+            Assert.Equal(.5f, frame.Sources[1].Peak);
+        }
+        Assert.Equal(0, shared.Reads);
+        Assert.Equal(10, healthy.Reads);
+        Assert.Equal(1, store.Opens);
+        shared.Identity = shared.Identity with { IsSharedAcrossProcesses = false };
+        sampler.SetSources(Request(Census(shared, healthy)));
+        Assert.Equal(2, store.Opens);
+        Assert.Equal(.3f, sampler.Sample(11, 11, 11).Sources[0].Peak);
     }
 
     [Fact]

@@ -20,6 +20,19 @@ public sealed class GitHubUpdateTests
     }
 
     [Fact]
+    public async Task ReleaseFeedHandlesMultipleReadsAndStillRejectsOversizeResponses()
+    {
+        using var client = new HttpClient(new PublicReleaseHandler(20_000));
+        var feed = new GitHubUpdateFeed(client);
+        var release = await feed.CheckAsync(new Version(1, 3, 2), null, CancellationToken.None);
+        Assert.Equal(new Version(1, 4, 0), release?.Version);
+        Assert.Equal(new string('x', 8000) + "\n…", release?.Notes);
+        using var oversized = new HttpClient(new PublicReleaseHandler(1024 * 1024));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new GitHubUpdateFeed(oversized)
+            .CheckAsync(new Version(1, 3, 2), null, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task PrivateFeedRetriesOnceOnlyAfterAccessIsDenied()
     {
         var handler = new RestrictedFeedHandler();
@@ -115,6 +128,21 @@ public sealed class GitHubUpdateTests
     }
 
     [Fact]
+    public void CadencePackageWinsOverThePreviousVersionedName()
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            tag_name = "v1.5.2", draft = false, prerelease = false,
+            assets = new[]
+            {
+                new { name = "SourceSwitcher-v1.5.2-win-x64.zip", state = "uploaded", id = 1, size = 123, digest = "sha256:" + new string('a', 64) },
+                new { name = "Cadence-v1.5.2-win-x64.zip", state = "uploaded", id = 2, size = 123, digest = "sha256:" + new string('a', 64) }
+            }
+        });
+        Assert.Equal(2, GitHubUpdateFeed.ReadRelease(json, new Version(1, 5, 1))?.AssetId);
+    }
+
+    [Fact]
     public void PrefersTheVersionedPackageOverTheCompatibilityCopy()
     {
         var json = JsonSerializer.SerializeToUtf8Bytes(new
@@ -185,7 +213,7 @@ public sealed class GitHubUpdateTests
         }
     }
 
-    private sealed class PublicReleaseHandler : HttpMessageHandler
+    private sealed class PublicReleaseHandler(int noteLength = 0) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -193,7 +221,7 @@ public sealed class GitHubUpdateTests
             Assert.Equal("https://api.github.com/repos/EnzoChizari/source-switcher/releases/latest", request.RequestUri!.AbsoluteUri);
             var json = JsonSerializer.Serialize(new
             {
-                tag_name = "v1.4.0", draft = false, prerelease = false,
+                tag_name = "v1.4.0", draft = false, prerelease = false, body = new string('x', noteLength),
                 assets = new[] { new { name = "SourceSwitcher-v1.4.0-win-x64.zip", state = "uploaded", id = 7,
                     size = 123, digest = "sha256:" + new string('a', 64) } }
             });

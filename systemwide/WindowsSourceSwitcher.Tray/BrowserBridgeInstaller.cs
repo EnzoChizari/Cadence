@@ -41,7 +41,7 @@ internal static class BrowserBridgeInstaller
                 throw new InvalidOperationException("An unrecognized manifest exists; it was preserved.");
             var data = new Dictionary<string, object>
             {
-                ["name"] = BrowserWireProtocol.HostName, ["description"] = "DX5 chosen-tab audio metadata",
+                ["name"] = BrowserWireProtocol.HostName, ["description"] = "Cadence chosen-tab audio metadata",
                 ["path"] = host, ["type"] = "stdio",
                 [chromium ? "allowed_origins" : "allowed_extensions"] = new[] { chromium ? BrowserWireProtocol.ChromiumOrigin : BrowserWireProtocol.ExtensionId }
             };

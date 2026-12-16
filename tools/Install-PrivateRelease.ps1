@@ -7,12 +7,12 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 if ($Version -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Specify the published three-part version.' }
 $configured = git -C $repo config --local --get sourceswitcher.installPath
-if ($LASTEXITCODE -ne 0 -or ![IO.Path]::IsPathFullyQualified($configured)) { throw 'Configure the dedicated Source Switcher install folder in local Git first.' }
+if ($LASTEXITCODE -ne 0 -or ![IO.Path]::IsPathFullyQualified($configured)) { throw 'Configure the dedicated Cadence install folder in local Git first.' }
 $install = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($configured))
 $existing = Get-Item -LiteralPath $install
 if (!$existing.PSIsContainer -or $existing.Name -notlike 'SourceSwitcher-*' -or $existing.FullName -ne $install -or
     !(Test-Path -LiteralPath (Join-Path $install 'WindowsSourceSwitcher.Tray.runtimeconfig.json') -PathType Leaf)) {
-    throw 'The configured folder is not an existing Source Switcher portable install.'
+    throw 'The configured folder is not an existing Cadence portable install.'
 }
 for ($directory = $existing; $directory; $directory = $directory.Parent) {
     if ($directory.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'The install path must not go through a link.' }
@@ -40,7 +40,7 @@ if (!$token) { throw 'GitHub sign-in is unavailable.' }
 $api = "https://api.github.com/repos/$slug"
 $headers = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json' }
 $private = Invoke-RestMethod $api -Headers $headers -TimeoutSec 30
-if ($private.full_name -cne $slug) { throw 'GitHub did not confirm the intended Source Switcher repository.' }
+if ($private.full_name -cne $slug) { throw 'GitHub did not confirm the intended Cadence repository.' }
 $release = Invoke-RestMethod "$api/releases/latest" -Headers $headers -TimeoutSec 30
 if ($release.tag_name -cne "v$Version" -or $release.draft -or $release.prerelease) { throw 'The requested version is not the latest stable release.' }
 $assetName = "SourceSwitcher-v$Version-win-x64.zip"
@@ -70,10 +70,11 @@ foreach ($required in 'SourceSwitcher.exe','coreclr.dll','WindowsSourceSwitcher.
     if (!(Test-Path -LiteralPath (Join-Path $payload $required) -PathType Leaf)) { throw "The package lacks $required." }
 }
 
-$processes = Get-Process SourceSwitcher,WindowsSourceSwitcher.BrowserHost -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -in @($launcher, $helper) }
+$cadence = Join-Path $install 'Cadence.exe'
+$processes = Get-Process Cadence,SourceSwitcher,WindowsSourceSwitcher.BrowserHost -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -in @($launcher, $cadence, $helper) }
 foreach ($process in $processes) {
-    if ($process.Path -ieq $launcher -and
+    if ($process.Path -in @($launcher, $cadence) -and
         [version](Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion -ge [version]'1.4.0') {
         $shutdown = Start-Process -FilePath $launcher -ArgumentList '--shutdown' -WindowStyle Hidden -PassThru -Wait
         if ($shutdown.ExitCode -eq 0) { [void]$process.WaitForExit(15000) }
@@ -87,6 +88,7 @@ foreach ($process in $processes) {
 }
 Remove-Item -LiteralPath $install -Recurse -Force
 Move-Item -LiteralPath $payload -Destination $install
+if (Test-Path -LiteralPath $cadence -PathType Leaf) { $launcher = $cadence }
 
 $registrationError = $false
 if ($restoreHelium -and (Test-Path -LiteralPath $helper -PathType Leaf)) {
@@ -95,6 +97,6 @@ if ($restoreHelium -and (Test-Path -LiteralPath $helper -PathType Leaf)) {
     $registrationError = $registration.ExitCode -ne 0
 }
 $app = Start-Process -FilePath $launcher -ArgumentList '--background' -WorkingDirectory $install -WindowStyle Hidden -PassThru
-if ($app.WaitForExit(2500)) { throw 'Source Switcher exited after startup.' }
+if ($app.WaitForExit(2500)) { throw 'Cadence exited after startup.' }
 if ($registrationError) { Write-Warning 'Register the Helium browser helper again from Settings.' }
 [pscustomobject]@{ Version = "v$Version"; ProcessId = $app.Id; InstallPath = $install; Sha256 = $hash }

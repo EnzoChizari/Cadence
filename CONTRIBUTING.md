@@ -1,10 +1,10 @@
-# Contributing to Source Switcher
+# Contributing to Cadence
 
 Bug reports, device compatibility reports, and focused pull requests are welcome.
 
 ## Report a bug or suggest an improvement
 
-Search [existing issues](https://github.com/EnzoChizari/source-switcher/issues), then open an issue with the matching template. For a bug, include the Source Switcher and Windows versions, your playback device model, the source app, and steps to reproduce. If the issue involves a format change, include the observed and expected sample rate or bit depth.
+Search [existing issues](https://github.com/EnzoChizari/source-switcher/issues), then open an issue with the matching template. For a bug, include the Cadence and Windows versions, your playback device model, the source app, and steps to reproduce. If the issue involves a format change, include the observed and expected sample rate or bit depth.
 
 If you include a screenshot or log from Diagnostics, redact personal details and credentials first. For suspected vulnerabilities, follow the [security policy](SECURITY.md).
 

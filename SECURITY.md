@@ -1,8 +1,8 @@
-# Source Switcher security policy
+# Cadence security policy
 
 ## Supported version
 
-Use the latest Windows x64 build from [Source Switcher Releases](https://github.com/EnzoChizari/source-switcher/releases) when checking whether a vulnerability still reproduces.
+Use the latest Windows x64 build from [Cadence Releases](https://github.com/EnzoChizari/source-switcher/releases) when checking whether a vulnerability still reproduces.
 
 ## Report a vulnerability
 

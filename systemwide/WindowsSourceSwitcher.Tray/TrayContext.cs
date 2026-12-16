@@ -481,8 +481,8 @@ internal sealed class TrayContext : ApplicationContext
             {
                 _availableUpdate = await _updateFeed.CheckAsync(typeof(Program).Assembly.GetName().Version!, null, timeout.Token);
                 status = _availableUpdate is { } available
-                    ? $"v{available.Version} is available. Update restarts Source Switcher."
-                    : $"Source Switcher v{Program.DisplayVersion} is up to date.";
+                    ? $"v{available.Version} is available. Update restarts {Program.ProductName}."
+                    : $"{Program.ProductName} v{Program.DisplayVersion} is up to date.";
                 if (startup && _availableUpdate is not null && !_exiting)
                     _icon.ShowBalloonTip(5000, Program.ProductName, status + " Open Settings to install.", ToolTipIcon.Info);
             }

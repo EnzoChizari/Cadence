@@ -55,7 +55,9 @@ internal sealed class ControlsSettingsView : UserControl
     public event Action? HotkeyRetryRequested;
     public event Action<bool>? BrowserIntegrationChanged;
     public event Action? BrowserRegistrationRequested;
-    public ControlsSettingsView()
+    public ControlsSettingsView() : this(PortableUpdateInstaller.CanInstall) { }
+
+    internal ControlsSettingsView(bool showUpdates)
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         Dock = DockStyle.Fill;
@@ -92,7 +94,7 @@ internal sealed class ControlsSettingsView : UserControl
         }
         void Note(string text) => Add(new Label { AutoSize = true, MaximumSize = new Size(414, 0),
             ForeColor = Color.DimGray, Text = text, Margin = new Padding(0, 5, 0, 8) });
-        if (PortableUpdateInstaller.CanInstall)
+        if (showUpdates)
         {
             Section("Updates");
             Add(_updateStatus);
@@ -150,9 +152,12 @@ internal sealed class ControlsSettingsView : UserControl
             Add(_browserEnabled);
             Add(_registerBrowser);
             Add(_browserStatus);
-            Note("Load Source Switcher Tab Link from browser/chromium. Choose Chrome or Helium as master in Sources, then follow a tab.");
+            Note("Load Cadence Tab Link from browser/chromium. Choose Chrome or Helium as master in Sources, then follow a tab.");
         }
         Controls.Add(_layout);
+        Layout += (_, _) => MinimalDarkTheme.QueueScrollRedraw(this);
+        // Focusing a child can move the content without a layout or scroll event.
+        _layout.LocationChanged += (_, _) => MinimalDarkTheme.QueueScrollRedraw(this);
         _hotkeysEnabled.CheckedChanged += (_, _) =>
         {
             _retryHotkeys.Enabled = _hotkeysEnabled.Checked;

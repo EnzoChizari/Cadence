@@ -25,8 +25,10 @@ $releaseProperties = if ($FriendDistribution) { @('-p:DebugType=none', '-p:Debug
 if ($LASTEXITCODE -ne 0) { throw 'Tray publish failed.' }
 $launcher = Join-Path $OutputDirectory 'WindowsSourceSwitcher.Tray.exe'
 if ($FriendDistribution) {
-    $portableLauncher = Join-Path $OutputDirectory 'SourceSwitcher.exe'
+    $portableLauncher = Join-Path $OutputDirectory 'Cadence.exe'
     Move-Item -LiteralPath $launcher -Destination $portableLauncher
+    # Installed clients through v1.5.1 require this exact filename to validate and restart.
+    Copy-Item -LiteralPath $portableLauncher -Destination (Join-Path $OutputDirectory 'SourceSwitcher.exe')
     $launcher = $portableLauncher
     [IO.File]::WriteAllText((Join-Path $OutputDirectory 'source-switcher-portable.txt'), [string]$version)
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $OutputDirectory

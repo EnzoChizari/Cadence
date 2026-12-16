@@ -4,7 +4,7 @@ internal sealed class UpdateChangelogDialog : Form
 {
     public UpdateChangelogDialog(PortableRelease release)
     {
-        Text = $"Update available · v{release.Version}";
+        Text = $"{Program.ProductName} update · v{release.Version}";
         ClientSize = new Size(510, 426);
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
