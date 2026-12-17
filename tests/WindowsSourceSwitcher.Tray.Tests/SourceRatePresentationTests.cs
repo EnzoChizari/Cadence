@@ -7,6 +7,24 @@ namespace WindowsSourceSwitcher.Tray.Tests;
 public sealed class SourceRatePresentationTests
 {
     [Fact]
+    public void FooyinShowsTrackDepthWithManualRateAndDistinguishesConvertedPcm()
+    {
+        const string key = @"C:\Music\Fooyin.exe";
+        var source = new PlatformAudioSource(key, "Fooyin", key, [123], true, true, "session");
+        var settings = StreamSettings(source);
+        settings.FollowSourceBitDepth = true;
+        var report = Observation(source) with { Provenance = RateProvenance.PlayerMetadata, BitsPerSample = 24 };
+        var stream = StreamObservation(source) with { UsesFloatPcm = true, BitsPerSample = 32 };
+        var waiting = SourceRatePresentation.Describe(source, settings, null, stream);
+        Assert.Equal("48 kHz stream", waiting.Text);
+        Assert.Contains("Fooyin Now Playing", waiting.Detail);
+        settings.ManualSampleRatesHz[key] = 96000;
+        Assert.Equal("24-bit / 96 kHz manual rate", SourceRatePresentation.Describe(source, settings, report, stream).Text);
+        Assert.Equal("96 kHz manual", SourceRatePresentation.Describe(source, settings,
+            report with { SessionToken = "old" }, stream).Text);
+    }
+
+    [Fact]
     public void GenericAppsExplainMissingDetectorEvenWhenCatalogPreferenceIsEnabled()
     {
         var source = GenericSource();

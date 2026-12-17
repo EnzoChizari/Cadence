@@ -321,12 +321,13 @@ public sealed class CoreAudioEndpointController : IAudioEndpointController
         try
         {
             string descriptorSelectionDiagnostics;
+            IReadOnlyList<EndpointFormatDescriptor> variants = [];
             if (requireExtensible16Bit)
             {
                 descriptor = EndpointFormatSupport.SelectExtensible16Bit(GetCachedOrProbedDescriptors(deviceId), format);
                 descriptorSelectionDiagnostics = "required a probed 16-bit WAVEFORMATEXTENSIBLE descriptor";
             }
-            else descriptor = GetDescriptor(deviceId, format, out descriptorSelectionDiagnostics);
+            else descriptor = GetDescriptor(deviceId, format, out descriptorSelectionDiagnostics, out variants);
             if (descriptor is null)
             {
                 CacheApplyDiagnostics(deviceId, $"Unsupported target {format.DisplayName}: not proven settable by exclusive-mode probing.");
@@ -335,8 +336,13 @@ public sealed class CoreAudioEndpointController : IAudioEndpointController
             }
 
             beforeFormat = GetCurrentDeviceFormat(deviceId);
-            PolicyConfigInterop.SetDeviceFormat(deviceId, descriptor.NativeFormat);
+            var first = descriptor;
+            descriptor = EndpointFormatSupport.WritePcm(first, variants,
+                native => PolicyConfigInterop.SetDeviceFormat(deviceId, native),
+                () => beforeFormat is not null && GetCurrentDeviceFormat(deviceId) == beforeFormat);
             writeAccepted = true;
+            if (descriptor != first)
+                descriptorSelectionDiagnostics += $", rejected={first.Kind}, acceptedAlternate={descriptor.Kind}";
             // Verify against the descriptor's own candidate: the legacy container-bits fallback
             // can select a descriptor whose valid-bits depth differs from the requested format,
             // and the device reports the descriptor's depth afterwards.
@@ -384,13 +390,14 @@ public sealed class CoreAudioEndpointController : IAudioEndpointController
         return enumerator.GetDevice(deviceId);
     }
 
-    private EndpointFormatDescriptor? GetDescriptor(string deviceId, AudioFormatCandidate format, out string diagnostics)
+    private EndpointFormatDescriptor? GetDescriptor(string deviceId, AudioFormatCandidate format, out string diagnostics,
+        out IReadOnlyList<EndpointFormatDescriptor> matches)
     {
         var descriptors = GetCachedOrProbedDescriptors(deviceId);
         var currentPropertyStoreDescriptor = TryReadCurrentPropertyStoreDescriptor(deviceId);
         var currentPropertyStoreKind = currentPropertyStoreDescriptor?.Kind;
         var lastSuccessfulKind = GetLastSuccessfulKind(deviceId);
-        var matches = EndpointFormatSupport.GetMatchingDescriptors(descriptors, format);
+        matches = EndpointFormatSupport.GetMatchingDescriptors(descriptors, format);
         var selected = EndpointFormatSupport.SelectBestDescriptor(descriptors, format, currentPropertyStoreKind, lastSuccessfulKind);
         string reason;
         if (selected is not null)

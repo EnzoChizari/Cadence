@@ -484,7 +484,7 @@ internal sealed class SourcePopup : Form
         string status, string evidence, bool applying, RateObservation? observation = null,
         IReadOnlyDictionary<string, RateObservation>? streamObservations = null, BrowserDecoderSnapshot? browser = null,
         IReadOnlyDictionary<string, FavoritePlaybackState>? playback = null,
-        RateObservation? appleTrackObservation = null)
+        RateObservation? appleTrackObservation = null, string? fooyinReportPath = null)
     {
         _rendering = true;
         try
@@ -523,6 +523,11 @@ internal sealed class SourcePopup : Form
             _mixer.SetContext(devices.FirstOrDefault(device => device.Id == settings.TargetEndpointId)?.FriendlyName,
                 settings.SelectedSourceDisplayName);
             var selectedSource = sources.FirstOrDefault(s => StringComparer.OrdinalIgnoreCase.Equals(s.Identity, settings.SelectedSourceKey));
+            var fooyinStatus = FooyinFormatReport.IsFooyin(settings.SelectedSourceKey)
+                ? SourceRatePresentation.FooyinStatus(selectedSource, settings, observation,
+                    playback?.GetValueOrDefault(settings.SelectedSourceKey!) ?? FavoritePlaybackState.Unknown)
+                : null;
+            _controls.SetFooyinReport(fooyinReportPath, fooyinStatus);
             _rowSettings = settings;
             _rowActionsLocked = applying;
             var sourceRows = SourceListPresentation.Build(sources, settings, playback);

@@ -1,5 +1,11 @@
 # Cadence changelog
 
+## v1.5.4
+
+- Fooyin can now follow track depth while using a manual sample rate. An active Fooyin session with a manual depth and no detected rate keeps the current output rate.
+- Select Fooyin as master to see Now Playing setup and report status under **Settings → Rate detection**. Copy the file path and format directly into Fooyin.
+- Improved stereo USB DAC compatibility for the FiiO K11 and similar outputs. If Windows rejects a PCM format, Cadence can try another driver-reported layout at the same rate, depth and channel count. This includes 24-bit samples carried in 32 bits.
+
 ## v1.5.3
 
 - Settings opens faster from Diagnostics, Sources and Mixer. Returning through the sidebar now keeps your scroll position.

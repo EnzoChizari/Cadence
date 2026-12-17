@@ -1,3 +1,5 @@
+using WindowsSourceSwitcher.Tray.Audio;
+
 namespace WindowsSourceSwitcher.Tray;
 /// <summary>Opt-in hotkey preferences; registration and actions belong to the tray host.</summary>
 internal sealed class ControlsSettingsView : UserControl
@@ -28,6 +30,8 @@ internal sealed class ControlsSettingsView : UserControl
     private bool _rendering;
     private readonly int _detectionRow;
     private readonly TableLayoutPanel _detectionLayout;
+    private FlowLayoutPanel? _fooyinSetup;
+    private Label? _fooyinStatus;
     private readonly CheckBox _fullscreen = new MinimalCheckBox() { AutoSize = true,
         Text = "Fullscreen app priority", AccessibleName = "Fullscreen app priority" };
     private readonly Label _fullscreenStatus = new() { AutoSize = true, MaximumSize = new Size(414, 0),
@@ -214,6 +218,58 @@ internal sealed class ControlsSettingsView : UserControl
         }
         finally { _rendering = false; }
     }
+    public void SetFooyinReport(string? path, string? status)
+    {
+        if (path is null || status is null)
+        {
+            if (_fooyinSetup is not null) _fooyinSetup.Visible = false;
+            return;
+        }
+
+        // Only create these controls when Fooyin has been selected as master.
+        if (_fooyinSetup is null)
+        {
+            _fooyinSetup = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 10, 0, 0) };
+            var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            // Changing the report must not resize the card and scroll back to
+            // the first focused checkbox while the user is following setup.
+            var width = LogicalToDeviceUnits(410);
+            _fooyinStatus = new Label { Width = width, Height = 2 * Font.Height + 4,
+                AutoEllipsis = true, AccessibleName = "Fooyin report status" };
+            var feedback = new Label { Width = width, Height = Font.Height + 4, AutoEllipsis = true };
+            void CopyButton(string title, string value, string message)
+            {
+                var button = new Button { AutoSize = true, Text = title };
+                button.Click += (_, _) =>
+                {
+                    try { Clipboard.SetText(value); feedback.Text = message; }
+                    catch (Exception error) when (error is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
+                    { feedback.Text = "Clipboard busy. Try again."; }
+                };
+                actions.Controls.Add(button);
+            }
+            CopyButton("Copy file path", path, "Copied. Paste into Fooyin’s Path field.");
+            CopyButton("Copy format", FooyinFormatReport.Template, "Copied. Paste into Fooyin’s Format field.");
+            _fooyinSetup.Controls.AddRange([
+                new Label { AutoSize = true, Text = "Fooyin Now Playing", Font = new Font(Font, FontStyle.Bold),
+                    Margin = new Padding(3, 0, 3, 4) },
+                _fooyinStatus,
+                new Label { AutoSize = true, MaximumSize = new Size(width, 0), ForeColor = Color.DimGray,
+                    Margin = new Padding(3, 0, 3, 5),
+                    Text = "In Fooyin, open Settings → Playback → Now Playing.\n"
+                        + "1. Check Enabled and File. Leave Append off.\n"
+                        + "2. Paste the path and format using the buttons below.\n"
+                        + "3. Enable Track changes, Play and pause, Stop and Every second." },
+                actions, feedback]);
+            var row = _detectionLayout.RowCount++;
+            _detectionLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _detectionLayout.Controls.Add(_fooyinSetup, 0, row);
+        }
+        _fooyinStatus!.Text = status;
+        _fooyinSetup.Visible = true;
+    }
+
     public void SetUpdateStatus(string text, bool canCheck, bool canInstall)
     {
         _updateStatus.Text = text;

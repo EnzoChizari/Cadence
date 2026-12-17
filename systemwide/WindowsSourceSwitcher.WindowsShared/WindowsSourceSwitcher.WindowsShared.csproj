@@ -10,6 +10,7 @@
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="WindowsSourceSwitcher.Tray.Tests" />
     <!-- Only WASAPI and its Core dependency are needed; the NAudio umbrella also
          brings ASIO, MIDI, WinMM, and its separate WinForms helper assembly. -->
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />

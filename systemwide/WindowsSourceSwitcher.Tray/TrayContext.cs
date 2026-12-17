@@ -1216,7 +1216,7 @@ internal sealed class TrayContext : ApplicationContext
             var player = _settings.FollowSourceBitDepth ? sources.FirstOrDefault(source => source.IsActive
                 && StringComparer.OrdinalIgnoreCase.Equals(source.Key, selectedKey)) : null;
             var playerExecutable = Path.GetFileName(player?.ExecutablePath);
-            var fooyin = string.Equals(playerExecutable, "fooyin.exe", StringComparison.OrdinalIgnoreCase) ? player : null;
+            var fooyin = FooyinFormatReport.IsFooyin(playerExecutable) ? player : null;
             var spotify = string.Equals(playerExecutable, "spotify.exe", StringComparison.OrdinalIgnoreCase) ? player : null;
             var spotifyQuality = spotify is null ? null : await _spotifyFileQuality.ReadAsync(spotify.Key);
             var playerObservation = fooyin is not null
@@ -1227,6 +1227,8 @@ internal sealed class TrayContext : ApplicationContext
             var observations = _streamObservations.Values.Concat(new[] { _observation, appleReported, _browserObservation, playerObservation }.OfType<RateObservation>()).ToArray();
             var decision = BrowserSourcePolicy.HoldIfRequired(_settings, browser, _browserObservation,
                 SampleRatePolicy.Evaluate(_settings, sources, observations));
+            if (fooyin is not null && snapshot.Current is { } output)
+                decision = FooyinFormatReport.ResolveDepth(_settings, fooyin, decision, playerObservation, output.SampleRateHz);
             var appleDepthOnly = appleSource is not null && snapshot.Current is { } currentOutput
                 ? AppleMusicFormatPolicy.ManualDepthAtCurrentRate(_settings, decision, currentOutput.SampleRateHz) : null;
             decision = appleDepthOnly ?? decision;
@@ -2120,7 +2122,7 @@ internal sealed class TrayContext : ApplicationContext
                         : "Selected app is unavailable. Output stays unchanged while waiting for its stream.";
             }
             _popup.Render(_snapshot.Devices, _snapshot.Sources, _snapshot.Formats, _snapshot.Current,
-                _settings, _suspended ? _powerStatus : status, evidence, _applying || _suspended, observation, _streamObservations, _browserBridge?.Snapshot, _mediaPlayback, appleObservation);
+                _settings, _suspended ? _powerStatus : status, evidence, _applying || _suspended, observation, _streamObservations, _browserBridge?.Snapshot, _mediaPlayback, appleObservation, _fooyinReportPath);
             _popup.SetFavoriteAutoSwitchStatus(_favoriteAutoStatus);
             _popup.SetFullscreenStatus(_fullscreenStatus);
             if (_popup.DiagnosticsVisible) RenderDiagnostics();

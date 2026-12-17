@@ -5,12 +5,48 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using WindowsLosslessSwitcher.Models;
 using WindowsSourceSwitcher.Core;
+using WindowsSourceSwitcher.Tray.Audio;
 using Xunit;
 
 namespace WindowsSourceSwitcher.Tray.Tests;
 
 public sealed class SourcePopupLayoutTests
 {
+    [Fact]
+    public void FooyinSetupTracksFreshDepthWithoutMovingThePage() => OnSta(() =>
+    {
+        using var popup = new SourcePopup { Opacity = 0 };
+        const string key = @"C:\Music\FOOYIN.EXE";
+        var source = new PlatformAudioSource(key, "Fooyin", key, [123], true, true, "session");
+        var settings = new SourceSettings { FollowSourceBitDepth = true };
+        settings.SelectMaster(key, "Fooyin");
+        void Render(RateObservation? report) =>
+            popup.Render([], [source], [new(96000, 24, 2)], new(96000, 24, 2), settings,
+                "", "", false, report, fooyinReportPath: @"C:\Example\fooyin-format.txt");
+        popup.Show();
+        Render(null);
+        popup.SelectControlsTab();
+        Application.DoEvents();
+        var page = Find<ControlsSettingsView>(popup).Single();
+        var label = Find<Label>(page).Single(item => item.AccessibleName == "Fooyin report status");
+        Assert.True(label.Visible);
+        Assert.Contains("Waiting", label.Text);
+        Assert.Contains(Find<Button>(page), button => button.Text == "Copy format" && button.Visible);
+        page.AutoScrollPosition = new Point(0, 380);
+        var position = page.AutoScrollPosition;
+        var report = new RateObservation(key, source.SessionToken, settings.SelectionRevision, 96000,
+            RateProvenance.PlayerMetadata, "Fooyin", 24);
+        Render(report);
+        Application.DoEvents();
+        Assert.Contains("24-bit / 96 kHz", label.Text);
+        Assert.Equal(position, page.AutoScrollPosition);
+        Render(report with { SessionToken = "old" });
+        Assert.Contains("Waiting", label.Text);
+        settings.SelectMaster(@"C:\Music\Other.exe", "Other");
+        Render(null);
+        Assert.False(label.Visible);
+    });
+
     [Fact]
     public void ReturningToSettingsBatchesPageLayoutAndKeepsTheScrollPosition() => OnSta(() =>
     {

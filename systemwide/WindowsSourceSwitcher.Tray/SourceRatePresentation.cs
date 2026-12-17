@@ -14,10 +14,20 @@ internal static class SourceRatePresentation
         FavoritePlaybackState playback = FavoritePlaybackState.Unknown)
     {
         var manual = settings.ManualSampleRatesHz.FirstOrDefault(item => KeysEqual(item.Key, source.Identity));
+        var followFooyin = settings.FollowSourceBitDepth && FooyinFormatReport.IsFooyin(source.ExecutablePath)
+            && KeysEqual(source.Identity, settings.SelectedSourceKey);
         if (manual.Key is not null && SampleRates.IsValid(manual.Value))
+        {
+            if (followFooyin && playback != FavoritePlaybackState.NotPlaying
+                && !settings.ManualBitDepths.ContainsKey(source.Identity)
+                && observation is { Provenance: RateProvenance.PlayerMetadata, BitsPerSample: 16 or 24 or 32 }
+                && IsCurrentObservation(source, settings, observation))
+                return new(FormatRate(manual.Value, observation.BitsPerSample) + " manual rate",
+                    "Manual rate with Fooyin's reported track depth.", observation.Detail);
             return new(FormatRate(manual.Value, settings.FollowSourceBitDepth
                     ? settings.ManualBitDepths.GetValueOrDefault(source.Identity) : null) + " manual",
                 "Saved manual target for this app; this is not a detected native/content rate.");
+        }
 
         if (source.SupportsAutomaticRate && settings.CatalogRateDetectionEnabled)
         {
@@ -76,6 +86,10 @@ internal static class SourceRatePresentation
 
         var stream = IsCurrentStream(source, settings, streamObservation) ? streamObservation
             : IsCurrentStream(source, settings, observation) ? observation : null;
+        if (followFooyin && !settings.ManualBitDepths.ContainsKey(source.Identity))
+            return new(stream is null ? "Waiting for Fooyin" : FormatRate(stream.SampleRateHz!.Value) + " stream",
+                "For automatic depth, connect Fooyin Now Playing in Settings → Rate detection. Windows PCM can be converted.",
+                stream?.Detail);
         if (stream is not null)
             return new(FormatRate(stream.SampleRateHz!.Value, stream.BitsPerSample) + " stream",
                 (settings.FollowSourceBitDepth && string.Equals(Path.GetFileName(source.ExecutablePath), "spotify.exe", StringComparison.OrdinalIgnoreCase)
@@ -111,6 +125,8 @@ internal static class SourceRatePresentation
             return "Hold output / choose a manual rate";
         if (source.SupportsAutomaticRate && settings.CatalogRateDetectionEnabled)
             return "Auto — Apple Music track format";
+        if (settings.FollowSourceBitDepth && FooyinFormatReport.IsFooyin(source.ExecutablePath))
+            return "Auto — Fooyin track format";
         if (settings.StreamRateDetectionEnabled)
             return "Auto — application stream rate (WASAPI)";
         if (!source.SupportsAutomaticRate)
@@ -119,6 +135,19 @@ internal static class SourceRatePresentation
     }
 
     internal static string FormatRate(int rate) => (rate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture) + " kHz";
+
+    internal static string FooyinStatus(PlatformAudioSource? source, SourceSettings settings, RateObservation? report,
+        FavoritePlaybackState playback)
+    {
+        if (!settings.FollowSourceBitDepth) return "Enable Follow source bit depth above to use Fooyin track reports.";
+        if (source is not { IsActive: true } || playback == FavoritePlaybackState.NotPlaying)
+            return "Play a track in Fooyin through the selected Windows output.";
+        if (report?.Provenance != RateProvenance.PlayerMetadata || !IsCurrentObservation(source, settings, report))
+            return "Waiting for a fresh Fooyin report. Check the file path and enable Every second.";
+        return "Fooyin reports " + FormatRate(report.SampleRateHz!.Value, report.BitsPerSample)
+            + (report.BitsPerSample is null ? " without track depth." : ".")
+            + (settings.ManualBitDepths.ContainsKey(source.Identity) ? " Set Master bit depth to Auto to follow tracks." : "");
+    }
 
     internal static string FormatRate(int rate, int? bits) => bits is > 0 and <= 64
         ? $"{bits}-bit / {FormatRate(rate)}" : FormatRate(rate);

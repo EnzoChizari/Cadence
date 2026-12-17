@@ -70,13 +70,18 @@ For Spotify, enable **Follow source bit depth (experimental)**, make Spotify the
 
 ### Connect Fooyin track metadata
 
-In Fooyin, open **Settings → Playback → Now Playing**. Enable **File** output to `%APPDATA%\DX5SourceSwitcher\fooyin-format.txt` using the expanded path in the file picker. Enable **Track changes**, **Play and pause**, **Stop**, and **Every second**. Leave append off and use this format:
+1. Play through the selected Windows output, such as the **FiiO K11** USB DAC, in shared mode. Exclusive and ASIO playback bypass the Windows shared format that Cadence controls.
+2. Make Fooyin the master in Cadence. Enable **Settings → Rate detection → Follow source bit depth**, then set **Master bit depth** to **Auto** in Sources.
+3. In Fooyin, open **Settings → Playback → Now Playing**. Check **Enabled** and **File**. Leave **Append instead of overwrite** off. Enable **Track changes**, **Play and pause**, **Stop**, and **Every second**.
+4. In Cadence, use **Copy file path** and **Copy format** under **Rate detection → Fooyin Now Playing**. Paste them into Fooyin's **Path** and **Format** fields respectively. The format is shown below.
 
 ```text
 SSFOOYIN1|%isplaying%|%samplerate%|%bitdepth%|%datetime%
 ```
 
-Select Fooyin as master and enable **Follow source bit depth (experimental)**. The report is read locally while Fooyin has an active session. [Fooyin format fields](https://docs.fooyin.org/en/latest/scripting/variables.html)
+While playing a track, check the reported depth in **Settings** and compare it with **Diagnostics → Endpoint format**. The Windows mix may show 32-bit float independently of the output depth. If Fooyin omits the track depth or the report stops refreshing, Auto keeps the output depth. A manual rate can still follow the reported track depth. A manual depth takes precedence. [Fooyin format fields](https://docs.fooyin.org/en/latest/scripting/variables.html)
+
+The [FiiO K11 USB specifications](https://fiio.com/k11_parameters) describe the hardware limit. Cadence uses the formats Windows reports for the connected device. For 24-bit playback, the driver may use three or four bytes per sample. Cadence checks the valid bits separately and verifies the endpoint after switching. Matching these settings alone cannot guarantee bit-perfect playback.
 
 **Mixer.** View session activity and adjust volume or mute for supported sessions on the selected output. Some sessions are read-only when the app cannot safely identify or control them. The meters show Windows signal activity.
 

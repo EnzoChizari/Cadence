@@ -37,8 +37,12 @@ When depth is unknown or the checkbox is off, the app keeps the current depth.
 Use Master bit depth in Sources to save a depth for the current master.
 Spotify Auto can follow 16- or 24-bit lossless while its English File quality
 card is open. Click the Lossless badge in Spotify to open it. Without the
-card, Auto keeps the current depth. VLC, Fooyin and
-browsers have the same safeguard for their Windows streams. Linked Helium
+card, Auto keeps the current depth. For Fooyin with a FiiO K11 or another
+Windows shared output, select Fooyin as master. In Settings > Rate detection,
+follow the Fooyin Now Playing instructions and copy the file path and format.
+Set Master bit depth to Auto. Check Diagnostics > Endpoint format to see
+the output depth. VLC, Fooyin and browsers keep the current depth when only
+the converted Windows stream is available. Linked Helium
 tabs can supply depth from supported integer WAV and native FLAC headers.
 Settings > Output capabilities shows the highest detected rate at each depth
 for your selected output. The maximum is a capability, not a playback target.

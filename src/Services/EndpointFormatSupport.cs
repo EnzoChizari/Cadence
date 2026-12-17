@@ -171,7 +171,9 @@ internal static class EndpointFormatSupport
             yield return new WaveFormat(sampleRate, bitDepth, channels);
         }
 
-        yield return new WaveFormatExtensible(sampleRate, bitDepth, channels);
+        // The explicit packed 24-bit probe below already includes this layout.
+        if (bitDepth != 24)
+            yield return new WaveFormatExtensible(sampleRate, bitDepth, channels);
 
         // USB Audio Class 2 devices commonly accept 24-bit audio only as 24 valid bits in a
         // 32-bit container, and 32-bit only as integer PCM. NAudio's extensible constructor
@@ -184,7 +186,11 @@ internal static class EndpointFormatSupport
         // plain stereo stream but accept the unspecified one. Duplicates collapse downstream —
         // AddOrReplaceDescriptor keys on (Format, Kind) — so both masks are probed without
         // producing duplicate descriptors.
-        if (bitDepth == 24)
+        if (bitDepth == 16 && channels == 2)
+        {
+            yield return CreatePcmExtensibleFormat(sampleRate, 16, 16, channels, channelMask: 0);
+        }
+        else if (bitDepth == 24)
         {
             // Build the 24-in-24 (packed-container) shape from the trusted blob writer rather
             // than relying on NAudio's constructor, so the channel mask is always well-formed.
@@ -359,6 +365,37 @@ internal static class EndpointFormatSupport
             .OrderBy(descriptor => descriptor.Kind == EndpointFormatKind.WaveFormatExtensiblePadded ? 0 : 1)
             .ThenBy(GetPreference)
             .FirstOrDefault();
+
+    // An exclusive probe can accept both packed and padded PCM while the
+    // shared endpoint accepts only one. Retry only an explicit format rejection,
+    // never a busy/disconnected device or an accepted write awaiting readback.
+    internal static EndpointFormatDescriptor WritePcm(
+        EndpointFormatDescriptor first, IReadOnlyList<EndpointFormatDescriptor> variants,
+        Action<WaveFormat> write, Func<bool> endpointUnchanged)
+    {
+        try
+        {
+            write(first.NativeFormat);
+            return first;
+        }
+        catch (Exception error) when (variants.Count > 1 && first.Format.Channels == 2
+            && first.Kind != EndpointFormatKind.WaveFormatExtensibleIeeeFloat
+            && error.HResult is unchecked((int)0x88890008) or unchecked((int)0x80070057))
+        {
+            // AUDCLNT_E_UNSUPPORTED_FORMAT or E_INVALIDARG. Prefer the alternate
+            // 24-bit container before trying a plain WAVEFORMATEX descriptor.
+            var alternate = variants
+                .Where(candidate => candidate.Format == first.Format && candidate.Kind != first.Kind
+                    && candidate.Origin == EndpointFormatOrigin.ExclusiveProbe
+                    && candidate.Kind != EndpointFormatKind.WaveFormatExtensibleIeeeFloat)
+                .OrderBy(candidate => candidate.Kind == EndpointFormatKind.WaveFormatEx)
+                .ThenBy(candidate => candidate.Kind != EndpointFormatKind.WaveFormatExtensiblePadded)
+                .FirstOrDefault();
+            if (alternate is null || !endpointUnchanged()) throw;
+            write(alternate.NativeFormat);
+            return alternate;
+        }
+    }
 
     internal static EndpointFormatDescriptor? SelectExtensible16Bit(
         IReadOnlyList<EndpointFormatDescriptor> descriptors, AudioFormatCandidate target) =>
