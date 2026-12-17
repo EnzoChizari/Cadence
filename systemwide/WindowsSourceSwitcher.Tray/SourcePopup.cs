@@ -325,7 +325,18 @@ internal sealed class SourcePopup : Form
             var selectedIndex = index;
             var button = new SidebarButton { Text = _tabs.TabPages[index].Text, AccessibleName = "Open " + _tabs.TabPages[index].Text,
                 AccessibleDescription = "Open this audio control section.", Section = index, Dock = DockStyle.Fill };
-            button.Click += (_, _) => _tabs.SelectedIndex = selectedIndex;
+            button.Click += (_, _) =>
+            {
+                // Selecting a tab focuses its first child, which can pull a scrolled
+                // Settings page back to the top. Keep sidebar focus if that happens.
+                var position = _controls.AutoScrollPosition;
+                _tabs.SelectedIndex = selectedIndex;
+                if (_tabs.SelectedTab == _controlsTab && _controls.AutoScrollPosition != position)
+                {
+                    button.Focus();
+                    _controls.AutoScrollPosition = new Point(-position.X, -position.Y);
+                }
+            };
             rail.RowStyles.Add(new RowStyle(SizeType.Absolute, 48)); rail.Controls.Add(button, 0, index);
             _navigationButtons.Add(button);
         }

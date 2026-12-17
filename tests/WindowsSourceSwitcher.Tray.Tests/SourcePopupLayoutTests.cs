@@ -12,6 +12,44 @@ namespace WindowsSourceSwitcher.Tray.Tests;
 public sealed class SourcePopupLayoutTests
 {
     [Fact]
+    public void ReturningToSettingsBatchesPageLayoutAndKeepsTheScrollPosition() => OnSta(() =>
+    {
+        using var popup = new SourcePopup { Opacity = 0 };
+        popup.Show();
+        var settings = Find<ControlsSettingsView>(popup).Single();
+        var buttons = Find<SidebarButton>(popup).ToDictionary(button => button.Text);
+        buttons["Settings"].PerformClick();
+        settings.AutoScrollPosition = new Point(0, 240);
+        Application.DoEvents();
+        var position = settings.AutoScrollPosition;
+        Assert.True(position.Y < 0);
+
+        var pageLayouts = 0;
+        settings.Layout += (_, _) => pageLayouts++;
+        foreach (var previous in new[] { "Diagnostics", "Sources", "Mixer" })
+        {
+            buttons[previous].PerformClick();
+            Assert.False(settings.Visible);
+            pageLayouts = 0;
+            buttons["Settings"].PerformClick();
+            Application.DoEvents();
+            Assert.True(settings.Visible);
+            // Allow the scrollable viewport to settle without remeasuring it per section.
+            Assert.InRange(pageLayouts, 0, 4);
+            Assert.Equal(position, settings.AutoScrollPosition);
+        }
+
+        buttons["Diagnostics"].PerformClick();
+        var height = settings.DisplayRectangle.Height;
+        settings.SetHotkeyStatus(string.Join(Environment.NewLine, Enumerable.Repeat("Shortcut unavailable", 8)));
+        buttons["Settings"].PerformClick();
+        Application.DoEvents();
+        Assert.True(settings.DisplayRectangle.Height > height);
+        var status = Find<Label>(settings).Single(label => label.AccessibleName == "Global hotkey status");
+        Assert.True(status.Parent!.ClientRectangle.Contains(status.Bounds));
+    });
+
+    [Fact]
     public void PrioritySummaryTracksFullscreenSettingInBothDirections() => OnSta(() =>
     {
         using var popup = new SourcePopup();

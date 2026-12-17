@@ -1,5 +1,9 @@
 # Cadence changelog
 
+## v1.5.3
+
+- Settings opens faster from Diagnostics, Sources and Mixer. Returning through the sidebar now keeps your scroll position.
+
 ## v1.5.2
 
 - **Source Switcher is now Cadence.** Your settings, startup task and shortcuts carry over. For a new installation, download the Cadence ZIP and run Cadence.exe. The SourceSwitcher download is the same build for older updaters.

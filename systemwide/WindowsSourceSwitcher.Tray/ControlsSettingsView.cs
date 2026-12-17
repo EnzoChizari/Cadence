@@ -170,6 +170,27 @@ internal sealed class ControlsSettingsView : UserControl
         _browserEnabled.CheckedChanged += (_, _) => { if (!_rendering) BrowserIntegrationChanged?.Invoke(_browserEnabled.Checked); };
         _registerBrowser.Click += (_, _) => BrowserRegistrationRequested?.Invoke();
     }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        if (!Visible)
+        {
+            base.OnVisibleChanged(e);
+            return;
+        }
+
+        // Each nested auto-sized section reports its preferred size when the tab
+        // becomes visible. Measure the full page once after they have all settled.
+        SuspendLayout();
+        _layout.SuspendLayout();
+        try { base.OnVisibleChanged(e); }
+        finally
+        {
+            _layout.ResumeLayout(performLayout: true);
+            ResumeLayout(performLayout: true);
+        }
+    }
+
     public void SetDetectionControls(CheckBox streamDetection, CheckBox catalog, CheckBox appleAutoRead, CheckBox followBits)
     {
         _detectionLayout.Controls.Add(streamDetection, 0, _detectionRow);
