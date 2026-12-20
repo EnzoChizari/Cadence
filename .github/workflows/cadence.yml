@@ -30,7 +30,8 @@ jobs:
         run: |
           dotnet test tests/Cadence.Core.Tests -c Release --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Cadence.Tray.Tests -c Release --nologo
+          # WinForms layout tests share desktop resources on the Windows runner.
+          dotnet test tests/Cadence.Tray.Tests -c Release --nologo -- xUnit.ParallelizeTestCollections=false
           exit $LASTEXITCODE
       - name: Build self-contained and Lite Windows x64 packages
         run: |

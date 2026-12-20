@@ -22,7 +22,6 @@ $process = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($app)) -Err
 if (-not $process) { throw 'The specified tray app is not running.' }
 $controller = [WindowsLosslessSwitcher.Services.CoreAudioEndpointController]::new()
 $settingsFile = Join-Path $env:APPDATA 'Cadence\settings.json'
-if (!(Test-Path -LiteralPath $settingsFile)) { $settingsFile = Join-Path $env:APPDATA 'DX5SourceSwitcher\settings.json' }
 $settings = Get-Content -Raw -LiteralPath $settingsFile | ConvertFrom-Json
 if ($settings.SelectedSourceDisplayName -ne $SourceName) {
     throw 'The named source must already be the selected master before this test.'

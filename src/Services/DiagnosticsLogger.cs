@@ -7,7 +7,7 @@ namespace WindowsLosslessSwitcher.Services;
 
 public sealed class DiagnosticsLogger
 {
-    private const string LogMutexName = @"Local\WindowsLosslessSwitcher.Log";
+    private const string LogMutexName = @"Local\" + AppDataPaths.AppFolderName + ".Log";
 
     private readonly string _logDirectory;
     private readonly string _logPath;
@@ -26,10 +26,10 @@ public sealed class DiagnosticsLogger
         _logDirectory = Path.Combine(
             baseDirectory is null
                 ? AppDataPaths.RootDirectory
-                : Path.Combine(baseDirectory, "WindowsLosslessSwitcher"),
+                : Path.Combine(baseDirectory, AppDataPaths.AppFolderName),
             "logs");
         Directory.CreateDirectory(_logDirectory);
-        _logPath = Path.Combine(_logDirectory, "switcher.log");
+        _logPath = Path.Combine(_logDirectory, AppDataPaths.DiagnosticsFileName);
         _writeMutex = new Mutex(initiallyOwned: false, LogMutexName);
     }
 

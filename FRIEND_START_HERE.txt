@@ -37,6 +37,8 @@ card is open. Click the Lossless badge in Spotify to open it. Without the
 card, Auto keeps the current depth. For Fooyin with a FiiO K11 or another
 Windows shared output, select Fooyin as master. In Settings > Rate detection,
 follow the Fooyin Now Playing instructions and copy the file path and format.
+If you already used Fooyin before 1.6.1, copy the file path again after
+updating and paste it into Fooyin's Path field. The format stays the same.
 Set Master bit depth to Auto. Check Diagnostics > Endpoint format to see
 the output depth. VLC, Fooyin and browsers keep the current depth when only
 the converted Windows stream is available.
@@ -45,7 +47,8 @@ for your selected output. The maximum is a capability, not a playback target.
 
 One left click on the tray icon reopens the app. Closing the window hides it.
 Right-click the tray icon and choose Exit to stop the controller. Settings are
-saved per Windows user. Right-click the tray icon and check Start with Windows
+saved under %APPDATA%\Cadence along with logs and the catalog cache.
+Right-click the tray icon and check Start with Windows
 to start minimized when you sign in; uncheck it to disable startup. Existing
 login-task permissions are preserved. To launch hidden yourself, use --background.
 

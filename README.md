@@ -12,7 +12,7 @@ Choose one Windows x64 ZIP. Both editions have the same audio features.
 
 | Download | What you need |
 | --- | --- |
-| **[Cadence Lite · about 12 MB](https://github.com/EnzoChizari/Cadence/releases/latest/download/Cadence-Lite-win-x64.zip)** | The .NET 8 Desktop Runtime for Windows x64 already installed. |
+| **[Cadence Lite · about 11 MB](https://github.com/EnzoChizari/Cadence/releases/latest/download/Cadence-Lite-win-x64.zip)** | The .NET 8 Desktop Runtime for Windows x64 already installed. |
 | **[Cadence · about 80 MB](https://github.com/EnzoChizari/Cadence/releases/latest/download/Cadence-win-x64.zip)** | Everything is bundled. Choose this if you're unsure. |
 
 1. Extract the entire ZIP to a new folder. If you already use Cadence, choose **Settings → Check for updates** to keep your install location and startup shortcuts.
@@ -23,6 +23,8 @@ Choose one Windows x64 ZIP. Both editions have the same audio features.
 
 Hover over the tray icon to see the selected master, bit depth and sample rate. Right-click for **Choose master**, **Release master**, switching controls and GitHub updates. To start it automatically, check **Start with Windows**.
 It starts minimized when you sign in. Uncheck the same item to disable automatic startup.
+
+Cadence keeps settings, logs, the catalog cache and the Fooyin report under %APPDATA%\Cadence. On first launch after updating, it moves existing files there and removes empty legacy folders. If two settings files exist, Cadence keeps the current one active and saves the older copy with a unique suffix.
 
 Browsers appear as regular Windows audio sources. Cadence follows the PCM stream submitted to Windows for the app as a whole.
 
@@ -62,6 +64,8 @@ Cadence prefers the driver's extensible PCM format for Apple Music at 16-bit. If
 For Spotify, enable **Follow source bit depth (experimental)**, make Spotify the master, and click the **Lossless** badge in Spotify's player to open **File quality** for **This computer**. Keep the card open while listening. The reader supports the English 16- and 24-bit FLAC labels. Auto holds the output depth when the card is closed, the window is minimized, or the labels are unavailable.
 
 ### Connect Fooyin track metadata
+
+**Already connected before 1.6.1?** Repeat the file path part of step 4 once. Fooyin stores its own export path. The format stays the same.
 
 1. Play through the selected Windows output, such as the **FiiO K11** USB DAC, in shared mode. Exclusive and ASIO playback bypass the Windows shared format that Cadence controls.
 2. Make Fooyin the master in Cadence. Enable **Settings → Rate detection → Follow source bit depth**, then set **Master bit depth** to **Auto** in Sources.

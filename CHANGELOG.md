@@ -1,5 +1,12 @@
 # Cadence changelog
 
+## v1.6.1
+
+- Cadence moves your settings, logs, audio cache and Fooyin report to %APPDATA%\Cadence on first launch. Existing Cadence settings take priority. Conflicting files are kept with a unique suffix.
+- If you use Fooyin Now Playing, open Settings → Rate detection in Cadence after updating. Choose Copy file path and paste it into Fooyin’s Path field once.
+- For a fresh install, choose Cadence-Lite-win-x64.zip (about 11 MB) with the .NET 8 Desktop Runtime for Windows x64, or Cadence-win-x64.zip (about 80 MB) with the runtime included. The other two packages support older updaters.
+- Upgrading from 1.5.x also removes the browser helper and tab controls. Browsers still appear as regular Windows audio sources.
+
 ## v1.6.0
 
 - For a fresh installation, use Cadence-Lite-win-x64.zip if you have the .NET 8 Desktop Runtime for Windows x64. Choose Cadence-win-x64.zip to include the runtime. Both offer the same features. The other downloads are for older updaters.

@@ -12,25 +12,6 @@ public sealed class WindowsStartupRegistrationTests
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 
     [Fact]
-    public void FreshInstallUsesCadenceAndExistingSettingsStayAvailable()
-    {
-        var root = Directory.CreateTempSubdirectory("cadence-data-");
-        try
-        {
-            var current = Path.Combine(root.FullName, "Cadence");
-            var previous = Path.Combine(root.FullName, "DX5SourceSwitcher");
-            Assert.Equal(current, TrayContext.SettingsDirectory(root.FullName));
-            Directory.CreateDirectory(previous);
-            File.WriteAllText(Path.Combine(previous, "settings.json"), "{}");
-            Assert.Equal(previous, TrayContext.SettingsDirectory(root.FullName));
-            Directory.CreateDirectory(current);
-            File.WriteAllText(Path.Combine(current, "settings.json"), "{}");
-            Assert.Equal(current, TrayContext.SettingsDirectory(root.FullName));
-        }
-        finally { root.Delete(recursive: true); }
-    }
-
-    [Fact]
     public void OnlyAnExistingShortcutAliasIsRecreatedWithTheNewLauncher()
     {
         var root = Directory.CreateTempSubdirectory("cadence-stage-");

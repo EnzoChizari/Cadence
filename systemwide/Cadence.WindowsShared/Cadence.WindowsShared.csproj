@@ -31,7 +31,6 @@
     <Compile Include="../../src/Models/MediaTransportState.cs" Link="Upstream/Models/MediaTransportState.cs" />
     <Compile Include="../../src/Models/ResolvedAudioFormat.cs" Link="Upstream/Models/ResolvedAudioFormat.cs" />
     <Compile Include="../../src/Models/TrackSnapshot.cs" Link="Upstream/Models/TrackSnapshot.cs" />
-    <Compile Include="../../src/Services/AppDataPaths.cs" Link="Upstream/Services/AppDataPaths.cs" />
     <Compile Include="../../src/Services/AppleMusicCatalogResolver.cs" Link="Upstream/Services/AppleMusicCatalogResolver.cs" />
     <Compile Include="../../src/Services/AppleMusicTrackMetadataNormalizer.cs" Link="Upstream/Services/AppleMusicTrackMetadataNormalizer.cs" />
     <Compile Include="../../src/Services/AppleMusicTrackSource.cs" Link="Upstream/Services/AppleMusicTrackSource.cs" />

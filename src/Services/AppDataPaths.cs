@@ -8,7 +8,8 @@ namespace WindowsLosslessSwitcher.Services;
 /// </summary>
 public static class AppDataPaths
 {
-    private const string AppFolderName = "WindowsLosslessSwitcher";
+    internal const string AppFolderName = "WindowsLosslessSwitcher";
+    internal const string DiagnosticsFileName = "switcher.log";
 
     /// <summary>
     /// Root folder for app data: %APPDATA%\WindowsLosslessSwitcher.

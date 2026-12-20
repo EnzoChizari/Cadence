@@ -296,6 +296,9 @@ internal static class Program
                     ProductName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return 0;
             }
+            // Only the primary instance migrates files. Diagnostic commands and
+            // secondary launches must leave the current user's profile alone.
+            CadenceData.Prepare(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
             using var context = new TrayContext(startHidden: startHidden);
             using var shutdown = new InstanceShutdownSignal(context.RequestShutdown);
             Application.Run(context);

@@ -124,25 +124,15 @@ internal sealed class TrayContext : ApplicationContext
     private FirstRunTutorial? _tutorial;
 
     public TrayContext(bool diagnosticsMode = false, bool startHidden = false)
-        : this(diagnosticsMode, startHidden,
-            SettingsDirectory(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)))
+        : this(diagnosticsMode, startHidden, AppDataPaths.RootDirectory)
     {
-    }
-
-    internal static string SettingsDirectory(string appData)
-    {
-        // Keep existing Fooyin exports and settings together. New installations use Cadence.
-        var current = Path.Combine(appData, "Cadence");
-        var previous = Path.Combine(appData, "DX5SourceSwitcher");
-        return !File.Exists(Path.Combine(current, "settings.json")) && File.Exists(Path.Combine(previous, "settings.json"))
-            ? previous : current;
     }
 
     internal TrayContext(bool diagnosticsMode, bool startHidden, string directory)
     {
         _diagnosticsMode = diagnosticsMode;
         _store = new SettingsStore(Path.Combine(directory, "settings.json"));
-        _logPath = Path.Combine(directory, "Cadence.log");
+        _logPath = Path.Combine(directory, CadenceData.LogName);
         _fooyinReportPath = Path.Combine(directory, FooyinFormatReport.FileName);
         var loaded = diagnosticsMode ? new SettingsLoadResult(new SourceSettings { SwitchingEnabled = false }, null)
             : _store.LoadAsync().GetAwaiter().GetResult();
@@ -632,7 +622,7 @@ internal sealed class TrayContext : ApplicationContext
         catch (Exception error)
         {
             Log("Favorite hotkey failed: " + error.Message);
-            if (!_exiting) _popup.SetHotkeyStatus("Favorite switch failed; see switcher.log or try again.");
+            if (!_exiting) _popup.SetHotkeyStatus("Favorite switch failed. See Cadence.log or try again.");
         }
     }
 
@@ -1322,7 +1312,7 @@ internal sealed class TrayContext : ApplicationContext
                 _status = "Holding the output format while Apple Music is playing. Automatic format changes resume after it stops.";
                 return;
             }
-            if (_failedKey == key) { _status = _appleSwitchFailureKey == key ? _appleSwitchDetail : "Switch failed. Check exclusive playback / device availability, then Refresh / retry. See switcher.log for details."; return; }
+            if (_failedKey == key) { _status = _appleSwitchFailureKey == key ? _appleSwitchDetail : "Switch failed. Check exclusive playback / device availability, then Refresh / retry. See Cadence.log for details."; return; }
             var allowSilentDepthIncrease = guardAppleWrite && target.BitsPerSample > snapshot.Current.BitDepth;
             var canRecoverSilent = allowSilentDepthIncrease || repairApple16 || coldFallback is not null;
             var allowFastSilentRecovery = repairApple16 || allowSilentDepthIncrease && snapshot.UsesLegacy16Bit
