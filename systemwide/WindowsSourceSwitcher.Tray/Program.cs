@@ -15,6 +15,11 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Native messaging reserves stdout for framed JSON and never starts the tray.
+        if (string.Equals(Path.GetFileName(Environment.ProcessPath), BrowserBridge.WindowsBrowserPeerIdentity.HostExecutableName,
+            StringComparison.OrdinalIgnoreCase))
+            return BrowserHost.Program.Main(args).GetAwaiter().GetResult();
+
         ApplicationConfiguration.Initialize();
         try
         {
@@ -30,7 +35,8 @@ internal static class Program
                 using var http = new HttpClient();
                 var token = GitHubUpdateFeed.ReadCredentialAsync(timeout.Token).GetAwaiter().GetResult();
                 var release = new GitHubUpdateFeed(http).CheckAsync(installed, token ?? string.Empty, timeout.Token).GetAwaiter().GetResult();
-                WriteJson(args[2], new { CredentialAvailable = token is not null, Installed = installed.ToString(), Available = release?.Version.ToString() });
+                WriteJson(args[2], new { CredentialAvailable = token is not null, Installed = installed.ToString(),
+                    Available = release?.Version.ToString(), DownloadBytes = release?.Bytes, Lite = release?.Lite });
                 return 0;
             }
             if (args.Length == 2 && args[0] == "--playback-read")

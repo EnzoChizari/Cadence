@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace WindowsSourceSwitcher.Tray;
 
-internal sealed record PortableRelease(Version Version, long AssetId, long Bytes, string Sha256, string? Notes = null);
+internal sealed record PortableRelease(Version Version, long AssetId, long Bytes, string Sha256, string? Notes = null, bool Lite = false);
 
 internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, Task<string?>>? credentialReader = null)
 {
@@ -26,10 +26,11 @@ internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, 
         await CopyBoundedAsync(stream, body, 1024 * 1024, cancellationToken).ConfigureAwait(false);
         // ReadRelease parses synchronously. Expose only the bytes actually received
         // and avoid copying the entire feed into another array on each update check.
-        return ReadRelease(body.GetBuffer().AsMemory(0, (int)body.Length), installed);
+        AppContext.TryGetSwitch("Cadence.Lite", out var lite);
+        return ReadRelease(body.GetBuffer().AsMemory(0, (int)body.Length), installed, lite);
     }
 
-    internal static PortableRelease? ReadRelease(ReadOnlyMemory<byte> response, Version installed)
+    internal static PortableRelease? ReadRelease(ReadOnlyMemory<byte> response, Version installed, bool preferLite = false)
     {
         using var json = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 16 });
         var release = json.RootElement;
@@ -39,13 +40,17 @@ internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, 
             || version.Build < 0 || version.Revision >= 0 || version.ToString(3) != tag[1..]
             || version <= new Version(installed.Major, installed.Minor, Math.Max(0, installed.Build))) return null;
         var versionedName = $"Cadence-v{version.ToString(3)}-win-x64.zip";
+        var liteName = $"Cadence-v{version.ToString(3)}-win-x64-lite.zip";
         var previousName = $"SourceSwitcher-v{version.ToString(3)}-win-x64.zip";
         foreach (var asset in release.GetProperty("assets").EnumerateArray()
-            .OrderByDescending(asset => asset.GetProperty("name").GetString() == versionedName)
+            .OrderByDescending(asset => preferLite && asset.GetProperty("name").GetString() == liteName)
+            .ThenByDescending(asset => asset.GetProperty("name").GetString() == versionedName)
             .ThenByDescending(asset => asset.GetProperty("name").GetString() == previousName))
         {
             var name = asset.GetProperty("name").GetString();
-            if ((name != versionedName && name != previousName && name != LegacyAssetName) || asset.GetProperty("state").GetString() != "uploaded") continue;
+            var isLite = preferLite && name == liteName;
+            if ((!isLite && name != versionedName && name != previousName && name != LegacyAssetName)
+                || asset.GetProperty("state").GetString() != "uploaded") continue;
             var digest = asset.GetProperty("digest").GetString();
             var id = asset.GetProperty("id").GetInt64();
             var size = asset.GetProperty("size").GetInt64();
@@ -56,7 +61,7 @@ internal sealed class GitHubUpdateFeed(HttpClient http, Func<CancellationToken, 
                 var notes = release.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
                     ? body.GetString()?.Trim() : null;
                 if (notes is { Length: > 8000 }) notes = notes[..8000] + "\n…";
-                return new PortableRelease(version, id, size, digest[7..], notes);
+                return new PortableRelease(version, id, size, digest[7..], notes, isLite);
             }
         }
         throw new InvalidDataException("The latest release lacks a verified Windows x64 package.");

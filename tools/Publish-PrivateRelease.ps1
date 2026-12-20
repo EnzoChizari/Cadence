@@ -18,10 +18,10 @@ if ([IO.Path]::GetFileName($portable) -cne $prefix -or
     (Get-Content -LiteralPath (Join-Path $portable 'source-switcher-portable.txt') -Raw) -cne $version) {
     throw "Use the complete friend distribution in a folder named $prefix."
 }
-$packageName = "Cadence-v$version-win-x64.zip"
-$package = Join-Path $packageRoot $packageName
-$source = Join-Path $portable 'Corresponding-source.zip'
-if ((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $source)) { throw 'Choose a fresh package folder and portable build.' }
+$lite = Join-Path $packageRoot "Cadence-$version-win-x64-lite"
+if ((Get-Content -LiteralPath (Join-Path $lite 'source-switcher-portable.txt') -Raw) -cne $version) {
+    throw "Use the matching Lite distribution in $lite."
+}
 
 if ($FromActions) {
     if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne $slug -or $env:GITHUB_REF -cne 'refs/heads/main') {
@@ -62,14 +62,32 @@ if ($LASTEXITCODE -ne 0) { throw 'The published commit is missing locally.' }
 $changed = @(git -C $repo diff --name-only $commit -- $paths)
 if ($LASTEXITCODE -ne 0 -or $changed) { throw 'Build from the source revision on private main.' }
 
-git -C $repo archive --format=zip --prefix=Cadence-source/ "--output=$source" $commit
-if ($LASTEXITCODE -ne 0) { throw 'Could not archive the corresponding source.' }
-try {
-    [IO.Compression.ZipFile]::CreateFromDirectory($portable, $package, [IO.Compression.CompressionLevel]::Optimal, $true)
-} finally {
-    Remove-Item -LiteralPath $source
+function New-CadencePackage([string]$directory, [string]$name) {
+    $package = Join-Path $packageRoot $name
+    $source = Join-Path $directory 'Corresponding-source.zip'
+    if ((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $source)) { throw 'Choose fresh package folders.' }
+    git -C $repo archive --format=zip --prefix=Cadence-source/ "--output=$source" $commit
+    if ($LASTEXITCODE -ne 0) { throw 'Could not archive the corresponding source.' }
+    try {
+        [IO.Compression.ZipFile]::CreateFromDirectory($directory, $package, [IO.Compression.CompressionLevel]::SmallestSize, $true)
+    } finally {
+        Remove-Item -LiteralPath $source
+    }
+    [pscustomobject]@{
+        Path = $package
+        Size = (Get-Item -LiteralPath $package).Length
+        Digest = 'sha256:' + (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
 }
-$digest = 'sha256:' + (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+
+# Keep the original ZIP prefix and identical compatibility copy for existing updaters.
+$packageName = "Cadence-v$version-win-x64.zip"
+$liteName = "Cadence-v$version-win-x64-lite.zip"
+$legacyName = "SourceSwitcher-v$version-win-x64.zip"
+$packages = [ordered]@{}
+$packages[$packageName] = New-CadencePackage $portable $packageName
+$packages[$liteName] = New-CadencePackage $lite $liteName
+$packages[$legacyName] = $packages[$packageName]
 $draft = @{ tag_name = $tag; target_commitish = $commit; name = "Cadence $tag"; draft = $true;
     prerelease = $false; body = $notes }
 $releases = Invoke-RestMethod "$api/releases?per_page=100" -Headers $headers -TimeoutSec 30
@@ -81,11 +99,10 @@ if ($release) {
 } else {
     $release = Invoke-RestMethod "$api/releases" -Method Post -Headers $headers -ContentType 'application/json' -Body ($draft | ConvertTo-Json) -TimeoutSec 30
 }
-# Both names serve identical bytes. Keep the internal folder name compatible with
-# older installations that validate the ZIP prefix before applying an update.
-$assetNames = @($packageName, "SourceSwitcher-v$version-win-x64.zip")
-$packageBytes = (Get-Item -LiteralPath $package).Length
-foreach ($assetName in $assetNames) {
+foreach ($assetName in $packages.Keys) {
+    $package = $packages[$assetName].Path
+    $digest = $packages[$assetName].Digest
+    $packageBytes = $packages[$assetName].Size
     $asset = $release.assets | Where-Object { $_.name -ceq $assetName } | Select-Object -First 1
     if ($asset -and ($asset.state -ne 'uploaded' -or $asset.digest -ne $digest)) {
         Invoke-RestMethod "$api/releases/assets/$($asset.id)" -Method Delete -Headers $headers -TimeoutSec 30
@@ -93,7 +110,7 @@ foreach ($assetName in $assetNames) {
     }
     if (!$asset) {
         $upload = "https://uploads.github.com/repos/$slug/releases/$($release.id)/assets?name=$assetName"
-        if ($assetName -cne $packageName) { $upload += '&label=Compatibility%20copy%20for%20older%20updaters' }
+        if ($assetName -ceq $legacyName) { $upload += '&label=Compatibility%20copy%20for%20older%20updaters' }
         $asset = Invoke-RestMethod $upload -Method Post -Headers $headers -InFile $package -ContentType 'application/zip' -TimeoutSec 300
     }
     if ($asset.name -cne $assetName -or $asset.state -ne 'uploaded' -or $asset.size -ne $packageBytes -or $asset.digest -ne $digest) {
@@ -102,8 +119,10 @@ foreach ($assetName in $assetNames) {
 }
 $release = Invoke-RestMethod "$api/releases/$($release.id)" -Method Patch -Headers $headers -ContentType 'application/json' -Body '{"draft":false,"make_latest":"true"}' -TimeoutSec 30
 $latest = Invoke-RestMethod "$api/releases/latest" -Headers $headers -TimeoutSec 30
-$verified = @($latest.assets | Where-Object { $_.name -cin $assetNames -and $_.digest -ceq $digest -and $_.size -eq $packageBytes })
-if ($latest.id -ne $release.id -or $latest.tag_name -cne $tag -or $verified.Count -ne $assetNames.Count) {
+$verified = @($latest.assets | Where-Object {
+    $_.name -cin $packages.Keys -and $_.digest -ceq $packages[$_.name].Digest -and $_.size -eq $packages[$_.name].Size
+})
+if ($latest.id -ne $release.id -or $latest.tag_name -cne $tag -or $verified.Count -ne $packages.Count) {
     throw 'GitHub did not return the verified release as latest.'
 }
-[pscustomobject]@{ Version = $tag; Commit = $commit; Release = $release.html_url; Package = $package; Digest = $digest }
+[pscustomobject]@{ Version = $tag; Commit = $commit; Release = $release.html_url; Packages = $packages.Values }

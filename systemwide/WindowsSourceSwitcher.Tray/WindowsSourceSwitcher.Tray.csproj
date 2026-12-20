@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <StartupObject>WindowsSourceSwitcher.Tray.Program</StartupObject>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -9,7 +10,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>WindowsSourceSwitcher.Tray</RootNamespace>
     <AssemblyName>WindowsSourceSwitcher.Tray</AssemblyName>
-    <Version>1.5.5</Version>
+    <Version>1.5.6</Version>
     <ApplicationIcon>Assets/TrayMixerBlack.ico</ApplicationIcon>
     <Product>Cadence</Product>
     <AssemblyTitle>Cadence</AssemblyTitle>
@@ -18,9 +19,11 @@
   </PropertyGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <RuntimeHostConfigurationOption Include="Cadence.Lite" Value="true" Condition="'$(FriendDistribution)' == 'true' and '$(SelfContained)' == 'false'" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <EmbeddedResource Include="Assets/TrayMixer*.ico" />
     <Compile Include="../WindowsSourceSwitcher.BrowserHost/WindowsBrowserPeerIdentity.cs" Link="Audio/WindowsBrowserPeerIdentity.cs" />
+    <Compile Include="../WindowsSourceSwitcher.BrowserHost/Program.cs" Link="Audio/BrowserHostProgram.cs" />
     <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.8" />
     <ProjectReference Include="../WindowsSourceSwitcher.Core/WindowsSourceSwitcher.Core.csproj" />
     <ProjectReference Include="../WindowsSourceSwitcher.WindowsShared/WindowsSourceSwitcher.WindowsShared.csproj" />
@@ -41,5 +44,15 @@
     <None Include="../../browser/**/*" Condition="'$(IncludeLegacyBrowserTools)' == 'true'" Exclude="../../browser/**/node_modules/**" Link="browser/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../README.md" Link="systemwide/README.md" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Keep the registered native-messaging path and console stdio. The SDK resolves
+       the runtime and dependency manifest beside the managed entry point. -->
+  <Target Name="PublishBrowserLauncher" AfterTargets="Publish" Condition="'$(IncludeBrowserHost)' == 'true'">
+    <MakeDir Directories="$(PublishDir)browser-helper" />
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(PublishDir)browser-helper/WindowsSourceSwitcher.BrowserHost.exe"
+                   AppBinaryName="..\$(TargetFileName)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="false" />
+  </Target>
 </Project>
 

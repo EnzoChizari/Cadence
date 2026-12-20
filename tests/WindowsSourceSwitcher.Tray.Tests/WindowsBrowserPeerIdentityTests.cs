@@ -73,7 +73,6 @@ public sealed class WindowsBrowserPeerIdentityTests
             WindowsBrowserPeerIdentity.HostExecutableName);
         WindowsBrowserPeerIdentity.RequireInstalledPeerPath(HostPath, TrayPath,
             WindowsBrowserPeerIdentity.TrayExecutableName);
-        Assert.Equal(TrayPath.ToUpperInvariant(), WindowsBrowserPeerIdentity.ExpectedTrayPathForHost(HostPath).ToUpperInvariant());
         Assert.Throws<UnauthorizedAccessException>(() => WindowsBrowserPeerIdentity.RequireInstalledPeerPath(
             TrayPath, @"D:\Other\WindowsSourceSwitcher.BrowserHost.exe", WindowsBrowserPeerIdentity.HostExecutableName));
         Assert.Throws<UnauthorizedAccessException>(() => WindowsBrowserPeerIdentity.RequireInstalledPeerPath(
@@ -95,10 +94,27 @@ public sealed class WindowsBrowserPeerIdentityTests
         Assert.Throws<UnauthorizedAccessException>(() => WindowsBrowserPeerIdentity.RequireInstalledPeerPath(
             HostPath, tray, WindowsBrowserPeerIdentity.TrayExecutableName));
 
+    [Theory]
+    [InlineData("Cadence.exe")]
+    [InlineData("SourceSwitcher.exe")]
+    [InlineData("CADENCE.EXE")]
+    public void EitherPortableLauncherMustBelongToTheHelpersInstallation(string launcher)
+    {
+        var tray = Path.Combine(@"C:\Audio", launcher);
+        WindowsBrowserPeerIdentity.RequireInstalledPeerPath(tray, HostPath, WindowsBrowserPeerIdentity.HostExecutableName);
+        WindowsBrowserPeerIdentity.RequireInstalledPeerPath(HostPath, tray, launcher);
+        Assert.Throws<UnauthorizedAccessException>(() => WindowsBrowserPeerIdentity.RequireInstalledPeerPath(
+            HostPath, Path.Combine(@"C:\Other", launcher), launcher));
+    }
+
     [Fact]
-    public void HostCannotInferATrayParentFromAnUnrecognizedHelperFolder() =>
-        Assert.Throws<UnauthorizedAccessException>(() => WindowsBrowserPeerIdentity.ExpectedTrayPathForHost(
-            @"C:\Audio\other\WindowsSourceSwitcher.BrowserHost.exe"));
+    public void HostCannotTrustAnUnknownTrayOrInferTheRootFromAnUnrecognizedHelperFolder()
+    {
+        Assert.Throws<UnauthorizedAccessException>(() => WindowsBrowserPeerIdentity.RequireInstalledPeerPath(
+            @"C:\Audio\other\WindowsSourceSwitcher.BrowserHost.exe", TrayPath, WindowsBrowserPeerIdentity.TrayExecutableName));
+        Assert.Throws<UnauthorizedAccessException>(() => WindowsBrowserPeerIdentity.RequireInstalledPeerPath(
+            HostPath, @"C:\Audio\Other.exe", "Other.exe"));
+    }
 
     [Fact]
     public void PeerMustMatchActualUserSessionAndExpectedImage()

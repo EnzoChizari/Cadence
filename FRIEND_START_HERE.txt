@@ -5,9 +5,10 @@ in the same folder for existing Windows startup tasks and shortcuts.
 
 For 64-bit Intel and AMD Windows PCs. Tested on Windows 11 x64.
 
-1. Extract the entire ZIP to a folder. Open Cadence.exe
-   from that folder. The ZIP includes the .NET Desktop runtime and the app's
-   native libraries. Your DAC needs to appear as a Windows playback device.
+1. Extract the entire ZIP into a fresh folder. Open Cadence.exe from there.
+   The regular ZIP includes .NET. The smaller Lite ZIP requires the .NET 8
+   Desktop Runtime for Windows x64 on this PC. Keep the browser-helper
+   folder beside Cadence.exe. Your DAC must appear as a Windows playback device.
    If an older copy is running, exit it from the tray first.
    With fresh settings, the first window shows hints beside the controls.
    Left-click the hint or highlighted control to advance. Use Skip to end

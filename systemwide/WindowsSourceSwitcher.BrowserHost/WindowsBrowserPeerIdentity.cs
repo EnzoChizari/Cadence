@@ -23,6 +23,7 @@ public static class WindowsBrowserPeerIdentity
     internal const string HostExecutableName = "WindowsSourceSwitcher.BrowserHost.exe";
     internal const string TrayExecutableName = "WindowsSourceSwitcher.Tray.exe";
     internal const string PortableTrayExecutableName = "SourceSwitcher.exe";
+    internal const string CadenceExecutableName = "Cadence.exe";
     private const int MaxBrowserAncestors = 16;
 
     public static string CurrentPipeName
@@ -84,15 +85,14 @@ public static class WindowsBrowserPeerIdentity
         return result;
     }
 
-    public static void ValidateServer(SafePipeHandle pipe, string expectedTrayPath)
+    public static void ValidateServer(SafePipeHandle pipe)
     {
         var reader = new NativeProcessReader();
         var current = reader.Read(Environment.ProcessId);
-        RequireExecutable(current.ExecutablePath, HostExecutableName);
-        RequireTrayExecutable(expectedTrayPath);
-        RequireInstalledPeerPath(current.ExecutablePath, expectedTrayPath, Path.GetFileName(expectedTrayPath));
         var server = reader.Read(GetServerProcessId(pipe));
-        ValidateExpectedPeer(server, current, expectedTrayPath);
+        // Both portable launchers ship together. Check the one actually serving this pipe.
+        RequireSameUserAndSession(server, current);
+        RequireInstalledPeerPath(current.ExecutablePath, server.ExecutablePath, Path.GetFileName(server.ExecutablePath));
         RequireUnchanged(server, reader.Read(server.ProcessId));
     }
 
@@ -175,14 +175,16 @@ public static class WindowsBrowserPeerIdentity
             RequireTrayExecutable(own);
             installedPeer = Path.Combine(Path.GetDirectoryName(own)!, "browser-helper", HostExecutableName);
         }
-        else if (expectedName is TrayExecutableName or PortableTrayExecutableName)
-            installedPeer = ExpectedTrayPathForHost(own);
-        else throw new UnauthorizedAccessException("An unknown executable cannot be a browser bridge peer.");
+        else
+        {
+            RequireTrayExecutable(expected);
+            installedPeer = ExpectedTrayPathForHost(own, expectedName);
+        }
         if (!string.Equals(NormalizeExecutablePath(installedPeer), expected, StringComparison.Ordinal))
             throw new UnauthorizedAccessException("The browser bridge peer is outside this published application folder.");
     }
 
-    internal static string ExpectedTrayPathForHost(string hostPath)
+    private static string ExpectedTrayPathForHost(string hostPath, string trayName)
     {
         var host = NormalizeExecutablePath(hostPath);
         RequireExecutable(host, HostExecutableName);
@@ -190,8 +192,7 @@ public static class WindowsBrowserPeerIdentity
         if (!string.Equals(Path.GetFileName(directory), "browser-helper", StringComparison.OrdinalIgnoreCase)
             || Path.GetDirectoryName(directory) is not { } root)
             throw new UnauthorizedAccessException("The browser helper must run from this app's browser-helper folder.");
-        var portable = Path.Combine(root, PortableTrayExecutableName);
-        return File.Exists(portable) ? portable : Path.Combine(root, TrayExecutableName);
+        return Path.Combine(root, trayName);
     }
 
     internal static void ValidateExpectedPeer(WindowsBrowserProcess peer, WindowsBrowserProcess current, string expectedPath)
@@ -261,7 +262,8 @@ public static class WindowsBrowserPeerIdentity
 
     private static void RequireTrayExecutable(string path)
     {
-        if (!string.Equals(Path.GetFileName(path), PortableTrayExecutableName, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(Path.GetFileName(path), CadenceExecutableName, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(Path.GetFileName(path), PortableTrayExecutableName, StringComparison.OrdinalIgnoreCase))
             RequireExecutable(path, TrayExecutableName);
     }
 

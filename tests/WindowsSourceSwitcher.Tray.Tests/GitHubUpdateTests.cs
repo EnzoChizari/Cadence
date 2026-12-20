@@ -159,6 +159,62 @@ public sealed class GitHubUpdateTests
     }
 
     [Theory]
+    [InlineData(false, true, 1)]
+    [InlineData(true, true, 2)]
+    [InlineData(true, false, 1)]
+    public void OnlyLiteInstallsPreferACompleteLiteAsset(bool preferLite, bool uploaded, int expectedId)
+    {
+        var digest = "sha256:" + new string('a', 64);
+        var json = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            tag_name = "v1.5.7", draft = false, prerelease = false,
+            assets = new[]
+            {
+                new { name = "Cadence-v1.5.7-win-x64.zip", state = "uploaded", id = 1, size = 100, digest },
+                new { name = "Cadence-v1.5.7-win-x64-lite.zip", state = uploaded ? "uploaded" : "new", id = 2, size = 12, digest }
+            }
+        });
+        var release = GitHubUpdateFeed.ReadRelease(json, new Version(1, 5, 6), preferLite);
+        Assert.NotNull(release);
+        Assert.Equal(expectedId, release.AssetId);
+        Assert.Equal(expectedId == 2, release.Lite);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void UpdateRequiresTheExpectedRuntimeAndFolder(bool lite, bool bundled)
+    {
+        var directory = Directory.CreateTempSubdirectory("cadence-runtime-");
+        try
+        {
+            var tray = typeof(PortableUpdateInstaller).Assembly;
+            var version = tray.GetName().Version!;
+            var number = version.ToString(3);
+            var prefix = lite ? $"Cadence-{number}-win-x64-lite/" : $"SourceSwitcher-{number}-win-x64/";
+            var zip = Path.Combine(directory.FullName, "update.zip");
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+            {
+                archive.CreateEntryFromFile(tray.Location, prefix + "WindowsSourceSwitcher.Tray.dll");
+                foreach (var name in new[] { "Cadence.exe", "SourceSwitcher.exe", "WindowsSourceSwitcher.Tray.deps.json",
+                    "WindowsSourceSwitcher.Tray.runtimeconfig.json" })
+                    archive.CreateEntry(prefix + name);
+                if (bundled) archive.CreateEntry(prefix + "coreclr.dll");
+                using var marker = archive.CreateEntry(prefix + PortableUpdateInstaller.Marker).Open();
+                marker.Write(Encoding.UTF8.GetBytes(number));
+            }
+            void Extract(bool asLite, string folder) => PortableUpdateInstaller.Extract(zip,
+                Path.Combine(directory.FullName, folder), version, CancellationToken.None, asLite);
+            Assert.Throws<InvalidDataException>(() => Extract(!lite, "wrong-folder"));
+            if (lite == bundled) Assert.Throws<InvalidDataException>(() => Extract(lite, "wrong-runtime"));
+            else Extract(lite, "valid");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Theory]
     [InlineData(4, true, true)]
     [InlineData(5, true, false)]
     [InlineData(4, false, false)]

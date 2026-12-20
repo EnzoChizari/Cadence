@@ -10,9 +10,12 @@ Cadence lives in the Windows notification area. Choose a playback device and a s
 
 ## Quick start
 
-Use the self-contained release ZIP on a Windows x64 PC. The ZIP includes the .NET desktop runtime.
+Choose one Windows x64 ZIP. Both include the same features and browser extension.
 
-1. Download the **Cadence** Windows x64 ZIP from [GitHub Releases](https://github.com/EnzoChizari/source-switcher/releases) and extract the entire archive. The folder keeps its original name for older updaters.
+- **Cadence** includes the .NET desktop runtime. Choose this if you're unsure or need an offline installation.
+- **Cadence Lite** (the smaller `-lite.zip` download) uses an existing .NET 8 Desktop Runtime for Windows x64. To check, run `dotnet --list-runtimes` and look for `Microsoft.WindowsDesktop.App 8.0.x` in the x64 installation. Lite prefers the smaller download for future updates.
+
+1. Download your ZIP from [GitHub Releases](https://github.com/EnzoChizari/source-switcher/releases/latest) and extract it into a fresh folder. The regular ZIP keeps the SourceSwitcher folder name for older updaters. Keep the two builds in separate folders.
 2. Run `Cadence.exe` and click its icon in the Windows notification area. Check the hidden-icons menu if you don't see it.
 3. In **Sources**, choose the DAC or playback device you want Cadence to control.
 4. Start playback in a source app, select its row in **Sources** and click **Set master**. Double-clicking the row or pressing Enter also works. The master is the app whose format drives the selected output.

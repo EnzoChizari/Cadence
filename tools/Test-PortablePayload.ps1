@@ -1,13 +1,16 @@
-param([Parameter(Mandatory)][string]$Directory)
+param([Parameter(Mandatory)][string]$Directory, [switch]$Lite, [switch]$IncludeHelium)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Directory).Path
 $application = 'WindowsSourceSwitcher.Tray'
 $config = Get-Content -LiteralPath (Join-Path $root "$application.runtimeconfig.json") -Raw | ConvertFrom-Json
-$includedFrameworks = @($config.runtimeOptions.includedFrameworks | ForEach-Object Name)
+$options = $config.runtimeOptions
+if ([bool]$options.configProperties.'Cadence.Lite' -ne $Lite.IsPresent) { throw 'Incorrect update channel.' }
+$frameworks = if ($Lite) { $options.frameworks } else { $options.includedFrameworks }
 foreach ($framework in 'Microsoft.NETCore.App','Microsoft.WindowsDesktop.App') {
-    if ($includedFrameworks -notcontains $framework) { throw "Missing bundled framework: $framework" }
+    if ($frameworks.name -notcontains $framework) { throw "Missing runtime declaration: $framework" }
 }
+if ($Lite -and (Test-Path -LiteralPath (Join-Path $root 'coreclr.dll'))) { throw 'Lite must use the installed desktop runtime.' }
 
 $deps = Get-Content -LiteralPath (Join-Path $root "$application.deps.json") -Raw | ConvertFrom-Json -AsHashtable
 $target = $deps.runtimeTarget.name
@@ -38,8 +41,27 @@ if ((Get-FileHash -LiteralPath (Join-Path $root 'Cadence.exe')).Hash -ne
     (Get-FileHash -LiteralPath (Join-Path $root 'SourceSwitcher.exe')).Hash) {
     throw 'The compatibility launcher must match Cadence.exe.'
 }
-$nativeFiles = @('Cadence.exe', 'SourceSwitcher.exe', 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll',
-    'vcruntime140_cor3.dll', 'amd64/KernelTraceControl.dll', 'amd64/msdia140.dll')
+$nativeFiles = @('Cadence.exe', 'SourceSwitcher.exe', 'amd64/KernelTraceControl.dll', 'amd64/msdia140.dll')
+if (!$Lite) { $nativeFiles += 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'vcruntime140_cor3.dll' }
+if ($IncludeHelium) {
+    $helper = 'browser-helper/WindowsSourceSwitcher.BrowserHost.exe'
+    $nativeFiles += $helper
+    if (!(Test-Path -LiteralPath (Join-Path $root 'browser/chromium/manifest.json') -PathType Leaf)) { throw 'Missing extension.' }
+    if (Get-ChildItem -LiteralPath (Join-Path $root 'browser-helper') -File -Recurse -Filter '*.dll') {
+        throw 'The helper must share the application runtime.'
+    }
+    # A direct launch must reach the host invocation check with no output on the native messaging channel.
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $root $helper))
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardError = $start.RedirectStandardOutput = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        if (!$process.WaitForExit(10000)) { $process.Kill(); throw 'Browser helper did not exit.' }
+        if ($process.ExitCode -ne 1 -or $process.StandardOutput.ReadToEnd() -or
+            $process.StandardError.ReadToEnd() -notlike '*only its configured*') { throw 'Browser helper startup check failed.' }
+    } finally { $process.Dispose() }
+}
 foreach ($name in $nativeFiles) {
     $path = Join-Path $root $name
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($path))

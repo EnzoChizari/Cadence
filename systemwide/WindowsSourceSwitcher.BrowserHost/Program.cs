@@ -8,7 +8,7 @@ namespace WindowsSourceSwitcher.BrowserHost;
 /// <summary>Firefox/Zen and Helium native-messaging observation forwarder. Stdout is reserved for framed JSON.</summary>
 internal static class Program
 {
-    private static async Task<int> Main(string[] args)
+    internal static async Task<int> Main(string[] args)
     {
         try
         {
@@ -18,9 +18,7 @@ internal static class Program
             using var pipe = new NamedPipeClientStream(".", WindowsBrowserPeerIdentity.CurrentPipeName,
                 PipeDirection.InOut, PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
             await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
-            WindowsBrowserPeerIdentity.ValidateServer(pipe.SafePipeHandle,
-                WindowsBrowserPeerIdentity.ExpectedTrayPathForHost(
-                    Path.Combine(AppContext.BaseDirectory, "WindowsSourceSwitcher.BrowserHost.exe")));
+            WindowsBrowserPeerIdentity.ValidateServer(pipe.SafePipeHandle);
             using var input = Console.OpenStandardInput();
             using var output = Console.OpenStandardOutput();
             while (true)
@@ -66,7 +64,9 @@ internal static class Program
             throw new UnauthorizedAccessException("Invalid Chromium native-host window argument.");
         if (!chromium && (args.Length != 2 || !string.Equals(args[1], BrowserWireProtocol.ExtensionId, StringComparison.Ordinal)))
             throw new UnauthorizedAccessException("This host accepts only its configured Gecko or Helium extension invocation.");
-        var expectedManifest = Path.Combine(AppContext.BaseDirectory, chromium
+        // The console launcher stays beside its manifest even when it shares the tray runtime.
+        var launcher = Environment.ProcessPath ?? throw new UnauthorizedAccessException("Cannot identify browser helper.");
+        var expectedManifest = Path.Combine(Path.GetDirectoryName(launcher)!, chromium
             ? BrowserWireProtocol.ChromiumManifestFileName : BrowserWireProtocol.GeckoManifestFileName);
         var manifest = chromium ? expectedManifest : Path.GetFullPath(args[0]);
         if (!string.Equals(manifest, expectedManifest, StringComparison.OrdinalIgnoreCase))
@@ -78,8 +78,7 @@ internal static class Program
         var root = parsed.RootElement;
         if (root.GetProperty("name").GetString() != BrowserWireProtocol.HostName
             || root.GetProperty("type").GetString() != "stdio"
-            || !string.Equals(Path.GetFullPath(root.GetProperty("path").GetString()!),
-                Path.Combine(AppContext.BaseDirectory, "WindowsSourceSwitcher.BrowserHost.exe"), StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetFullPath(root.GetProperty("path").GetString()!), launcher, StringComparison.OrdinalIgnoreCase)
             || !HasOnlyAllowedExtension(root, chromium))
             throw new UnauthorizedAccessException("Native manifest does not match this host and its single allowed extension.");
         return chromium ? BrowserWireProtocol.ChromiumEvidenceField : BrowserWireProtocol.EvidenceField;

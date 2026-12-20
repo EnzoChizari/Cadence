@@ -37,14 +37,16 @@ jobs:
           exit $LASTEXITCODE
       - name: Run Helium extension tests
         run: node --test (Get-ChildItem browser/chromium/*.test.mjs).FullName
-      - name: Build self-contained Windows x64 package
+      - name: Build self-contained and Lite Windows x64 packages
         run: |
           $project = [xml](Get-Content systemwide/WindowsSourceSwitcher.Tray/WindowsSourceSwitcher.Tray.csproj -Raw)
           $version = $project.Project.PropertyGroup.Version
           $packageDirectory = Join-Path $env:RUNNER_TEMP 'source-switcher-release'
           New-Item -ItemType Directory -Path $packageDirectory | Out-Null
           $portableDirectory = Join-Path $packageDirectory "SourceSwitcher-$version-win-x64"
+          $liteDirectory = Join-Path $packageDirectory "Cadence-$version-win-x64-lite"
           ./tools/Publish-Systemwide.ps1 -FriendDistribution -IncludeHelium -OutputDirectory $portableDirectory
+          ./tools/Publish-Systemwide.ps1 -FriendDistribution -IncludeHelium -FrameworkDependent -OutputDirectory $liteDirectory
           "PACKAGE_DIRECTORY=$packageDirectory" >> $env:GITHUB_ENV
           "PORTABLE_DIRECTORY=$portableDirectory" >> $env:GITHUB_ENV
       - name: Publish verified release

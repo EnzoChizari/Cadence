@@ -1,5 +1,11 @@
 # Cadence changelog
 
+## v1.5.6
+
+- The regular Windows ZIP is about 80 MB, down from 124 MB. Cadence and its browser helper now share one bundled copy of .NET. Extract the whole folder as usual.
+- The new Lite ZIP is about 12 MB and requires the .NET 8 Desktop Runtime for Windows x64. Both downloads include the same features. Lite installations prefer Lite updates. Existing installations keep the self-contained package.
+- Fixed browser helper recognition when you launch the app with Cadence.exe. The helper stays in its original folder so existing registrations carry over.
+
 ## v1.5.5
 
 - Fixed a duplicate Discord row after updates. When the new Discord version opens an audio session, Cadence moves your pin, favorite, master selection and manual format settings to that version.

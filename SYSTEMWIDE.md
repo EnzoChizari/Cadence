@@ -50,15 +50,18 @@ The portable Windows x64 build checks the private GitHub release feed once at la
 
 Use vX.Y.Z with a patch increment for fixes and a minor increment for feature releases. Set the new version in the tray project and commit the reviewed changes. In the canonical Windows checkout, the post-commit hook uploads commits from `codex/source-switcher` to private main. If a push fails, the commit stays local. Resolve the cause and run `./tools/git-hooks/Push-PrivateMain.ps1` to retry.
 
-On each push to private main, GitHub Actions runs the core, tray, and Helium tests and builds the self-contained x64 app. When the version is newer, the workflow packages the exact tested source and publishes it to the private release feed. Changes using the current version still appear in source history. Check the workflow run for its result.
+On each push to private main, GitHub Actions runs the core, tray, and Helium tests and builds both Windows x64 packages. For a new version the workflow includes the tested source and verifies each uploaded ZIP before publishing.
 
-The download is named `SourceSwitcher-vX.Y.Z-win-x64.zip`. Releases v1.3.1 and v1.3.2 also carry an identical compatibility download for older app builds.
+The self-contained package is `Cadence-vX.Y.Z-win-x64.zip`. The identical `SourceSwitcher` download supports older updaters. The smaller `Cadence-vX.Y.Z-win-x64-lite.zip` uses the installed x64 .NET 8 Desktop Runtime. Lite checks prefer that asset and fall back to the self-contained package if needed. Both editions use a console launcher in `browser-helper` that loads the managed entry point and runtime configuration from the parent folder.
 
 For a manual release fallback, use a fresh build and package directory. From PowerShell 7 on Windows with the .NET SDK, run:
 
 ```powershell
-./tools/Publish-Systemwide.ps1 -FriendDistribution -IncludeHelium -OutputDirectory C:/release/SourceSwitcher-1.1.0-win-x64
-./tools/Publish-PrivateRelease.ps1 -PortableDirectory C:/release/SourceSwitcher-1.1.0-win-x64 -PackageDirectory C:/release
+$version = ([xml](Get-Content systemwide/WindowsSourceSwitcher.Tray/WindowsSourceSwitcher.Tray.csproj -Raw)).Project.PropertyGroup.Version
+$portable = "C:/release/SourceSwitcher-$version-win-x64"
+./tools/Publish-Systemwide.ps1 -FriendDistribution -IncludeHelium -OutputDirectory $portable
+./tools/Publish-Systemwide.ps1 -FriendDistribution -IncludeHelium -FrameworkDependent -OutputDirectory "C:/release/Cadence-$version-win-x64-lite"
+./tools/Publish-PrivateRelease.ps1 -PortableDirectory $portable -PackageDirectory C:/release
 ```
 
 The release script uses the Git Credential Manager sign-in, includes corresponding source from the pushed revision, and verifies the uploaded archive before it publishes the draft. See START HERE.txt for private update access on another PC.

@@ -40,7 +40,7 @@ internal static class PortableUpdateInstaller
         try
         {
             await feed.DownloadAsync(release, null, zip, cancellationToken, progress).ConfigureAwait(false);
-            await Task.Run(() => Extract(zip, stage, release.Version, cancellationToken), cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => Extract(zip, stage, release.Version, cancellationToken, release.Lite), cancellationToken).ConfigureAwait(false);
             BrowserBridgeInstaller.PreserveManifests(install, stage);
             cancellationToken.ThrowIfCancellationRequested();
             Schedule(install, stage, backup);
@@ -63,9 +63,9 @@ internal static class PortableUpdateInstaller
         }
     }
 
-    internal static void Extract(string zip, string stage, Version version, CancellationToken cancellationToken)
+    internal static void Extract(string zip, string stage, Version version, CancellationToken cancellationToken, bool lite = false)
     {
-        var prefix = $"SourceSwitcher-{version.ToString(3)}-win-x64/";
+        var prefix = lite ? $"Cadence-{version.ToString(3)}-win-x64-lite/" : $"SourceSwitcher-{version.ToString(3)}-win-x64/";
         Directory.CreateDirectory(stage);
         using var archive = ZipFile.OpenRead(zip);
         if (archive.Entries.Count is < 3 or > 4096) throw new InvalidDataException("Unexpected update package layout.");
@@ -88,8 +88,11 @@ internal static class PortableUpdateInstaller
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             item.ExtractToFile(target);
         }
-        foreach (var name in new[] { Launcher, LegacyLauncher, Marker, "coreclr.dll", "WindowsSourceSwitcher.Tray.dll", "WindowsSourceSwitcher.Tray.runtimeconfig.json" })
+        foreach (var name in new[] { Launcher, LegacyLauncher, Marker, "WindowsSourceSwitcher.Tray.dll", "WindowsSourceSwitcher.Tray.deps.json", "WindowsSourceSwitcher.Tray.runtimeconfig.json" })
             if (!File.Exists(Path.Combine(stage, name))) throw new InvalidDataException("The update package is incomplete.");
+        var requiresInstalledRuntime = !File.Exists(Path.Combine(stage, "coreclr.dll"));
+        if (requiresInstalledRuntime != lite)
+            throw new InvalidDataException("The update package has the wrong runtime type.");
         if (!string.Equals(File.ReadAllText(Path.Combine(stage, Marker)).Trim(), version.ToString(3), StringComparison.Ordinal))
             throw new InvalidDataException("The package version does not match the release.");
         var tray = System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(stage, "WindowsSourceSwitcher.Tray.dll"));
