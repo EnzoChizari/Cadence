@@ -1,6 +1,6 @@
 Current patch **0.10.3**: short-window navigation stays reachable with adaptive spacing, a hidden footer when constrained, and keyboard/focus scrolling. Reliability checks cover actual native session creation/closure and already-playing subscription; resource observations retain their measured limits.
 
-# DX5 Source Switcher — current roadmap, 0.10.3
+# Cadence — current roadmap, 0.10.3
 
 The owner requested Windows features/testing, then a minimal charcoal GUI inspired by SCSkiller, then measured resource optimization. Application and multi-DAC profiles, browser extensions/web integration, Rust, device PEQ and a replacement audio engine are excluded. Apple Music track-rate estimation is parked after unresolved mismatches.
 

@@ -1,6 +1,6 @@
 Current patch **0.10.3**: short-window navigation stays reachable with adaptive spacing, a hidden footer when constrained, and keyboard/focus scrolling. Reliability checks cover actual native session creation/closure and already-playing subscription; resource observations retain their measured limits.
 
-# DX5 Source Switcher 0.10.3 implementation report
+# Cadence 0.10.3 implementation report
 
 The Windows feature, GUI and measured optimization pass is implemented on the canonical WindowsLosslessSwitcher fork. The original GPL-3.0-or-later license, upstream attribution and selected Core Audio/Apple metadata services remain. The separate tray host does not start the upstream Apple-only executable.
 

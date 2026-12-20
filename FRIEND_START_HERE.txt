@@ -1,14 +1,10 @@
 Cadence for Windows x64
 
-Source Switcher is now Cadence. Run Cadence.exe. Keep SourceSwitcher.exe
-in the same folder for existing Windows startup tasks and shortcuts.
-
 For 64-bit Intel and AMD Windows PCs. Tested on Windows 11 x64.
 
 1. Extract the entire ZIP into a fresh folder. Open Cadence.exe from there.
    The regular ZIP includes .NET. The smaller Lite ZIP requires the .NET 8
-   Desktop Runtime for Windows x64 on this PC. Keep the browser-helper
-   folder beside Cadence.exe. Your DAC must appear as a Windows playback device.
+   Desktop Runtime for Windows x64 on this PC. Your DAC must appear as a Windows playback device.
    If an older copy is running, exit it from the tray first.
    With fresh settings, the first window shows hints beside the controls.
    Left-click the hint or highlighted control to advance. Use Skip to end
@@ -43,8 +39,7 @@ Windows shared output, select Fooyin as master. In Settings > Rate detection,
 follow the Fooyin Now Playing instructions and copy the file path and format.
 Set Master bit depth to Auto. Check Diagnostics > Endpoint format to see
 the output depth. VLC, Fooyin and browsers keep the current depth when only
-the converted Windows stream is available. Linked Helium
-tabs can supply depth from supported integer WAV and native FLAC headers.
+the converted Windows stream is available.
 Settings > Output capabilities shows the highest detected rate at each depth
 for your selected output. The maximum is a capability, not a playback target.
 
@@ -54,9 +49,8 @@ saved per Windows user. Right-click the tray icon and check Start with Windows
 to start minimized when you sign in; uncheck it to disable startup. Existing
 login-task permissions are preserved. To launch hidden yourself, use --background.
 
-Updates: Cadence checks GitHub at startup and every 30 minutes while
-running. Open Settings >
-Updates to check again. Select Update to review the changelog, then Close
+Cadence checks GitHub at startup and every 30 minutes while
+running. Open Settings > Updates to check again. Select Update to review the changelog, then Close
 or Update to download and install it. The app restarts after installation.
 An amber ! next to Settings marks an available update.
 Use a dedicated folder containing the extracted app.
@@ -69,17 +63,8 @@ limits or a private repository. With Git for Windows installed, run:
 
 Sign in with your own GitHub account and select Check for updates.
 Alternatively, add a Generic Credential in Windows Credential Manager.
-Use SourceSwitcher:GitHub:EnzoChizari/source-switcher as the address,
+Use Cadence:GitHub:EnzoChizari/Cadence as the address,
 your GitHub username, and a repository-scoped Contents read token as the
 password. Keep the credential in Credential Manager on your PC.
-
-Optional Chrome / Helium support (version 119 or newer):
-In Settings > Browser integration, enable it and register the helper.
-At chrome://extensions, turn on Developer mode, Load unpacked, and choose
-browser/chromium in this app folder. Reload an existing extension after updating.
-In its popup, choose Improve detection on this site or Early detection on all
-websites, approve access, and reload the player once. Follow the tab, then make
-the browser master in Sources. Embedded players need access to their own host.
-See browser/chromium/README.md for supported formats and limitations.
 
 The corresponding source archive includes the build steps and GPL license.

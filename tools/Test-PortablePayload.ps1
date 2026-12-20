@@ -1,8 +1,8 @@
-param([Parameter(Mandatory)][string]$Directory, [switch]$Lite, [switch]$IncludeHelium)
+param([Parameter(Mandatory)][string]$Directory, [switch]$Lite, [switch]$LegacyUpdater)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Directory).Path
-$application = 'WindowsSourceSwitcher.Tray'
+$application = if ($LegacyUpdater) { 'WindowsSourceSwitcher.Tray' } else { 'Cadence.Tray' }
 $config = Get-Content -LiteralPath (Join-Path $root "$application.runtimeconfig.json") -Raw | ConvertFrom-Json
 $options = $config.runtimeOptions
 if ([bool]$options.configProperties.'Cadence.Lite' -ne $Lite.IsPresent) { throw 'Incorrect update channel.' }
@@ -37,30 +37,25 @@ foreach ($library in $deps.targets[$target].Values) {
     }
 }
 
-if ((Get-FileHash -LiteralPath (Join-Path $root 'Cadence.exe')).Hash -ne
-    (Get-FileHash -LiteralPath (Join-Path $root 'SourceSwitcher.exe')).Hash) {
-    throw 'The compatibility launcher must match Cadence.exe.'
-}
-$nativeFiles = @('Cadence.exe', 'SourceSwitcher.exe', 'amd64/KernelTraceControl.dll', 'amd64/msdia140.dll')
+$nativeFiles = @('Cadence.exe', 'amd64/KernelTraceControl.dll', 'amd64/msdia140.dll')
 if (!$Lite) { $nativeFiles += 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'vcruntime140_cor3.dll' }
-if ($IncludeHelium) {
-    $helper = 'browser-helper/WindowsSourceSwitcher.BrowserHost.exe'
-    $nativeFiles += $helper
-    if (!(Test-Path -LiteralPath (Join-Path $root 'browser/chromium/manifest.json') -PathType Leaf)) { throw 'Missing extension.' }
-    if (Get-ChildItem -LiteralPath (Join-Path $root 'browser-helper') -File -Recurse -Filter '*.dll') {
-        throw 'The helper must share the application runtime.'
+if ($LegacyUpdater) {
+    $nativeFiles += 'SourceSwitcher.exe'
+    if ((Get-FileHash -LiteralPath (Join-Path $root 'Cadence.exe')).Hash -ne
+        (Get-FileHash -LiteralPath (Join-Path $root 'SourceSwitcher.exe')).Hash) {
+        throw 'The compatibility launcher must match Cadence.exe.'
     }
-    # A direct launch must reach the host invocation check with no output on the native messaging channel.
-    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $root $helper))
-    $start.UseShellExecute = $false
-    $start.CreateNoWindow = $true
-    $start.RedirectStandardError = $start.RedirectStandardOutput = $true
-    $process = [Diagnostics.Process]::Start($start)
-    try {
-        if (!$process.WaitForExit(10000)) { $process.Kill(); throw 'Browser helper did not exit.' }
-        if ($process.ExitCode -ne 1 -or $process.StandardOutput.ReadToEnd() -or
-            $process.StandardError.ReadToEnd() -notlike '*only its configured*') { throw 'Browser helper startup check failed.' }
-    } finally { $process.Dispose() }
+} elseif (Get-ChildItem -LiteralPath $root -Recurse | Where-Object Name -Match 'source-?switcher') {
+    throw 'Unexpected legacy file in the regular Cadence package.'
+}
+if (Get-ChildItem -LiteralPath $root -Recurse | Where-Object Name -Match '^browser') {
+    throw 'Unexpected extension or helper in the Windows package.'
+}
+$version = (Get-Content -LiteralPath (Join-Path $root 'cadence-portable.txt') -Raw)
+$assembly = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $root "$application.dll"))
+if ($assembly.Name -cne $application -or $assembly.Version.ToString(3) -cne $version) { throw 'Incorrect tray identity.' }
+foreach ($file in 'LICENSE','THIRD_PARTY_NOTICES.md','notices/TraceEvent-LICENSE.txt','START HERE.txt') {
+    if (!(Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) { throw "Missing package file $file" }
 }
 foreach ($name in $nativeFiles) {
     $path = Join-Path $root $name

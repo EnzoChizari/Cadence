@@ -14,14 +14,15 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $app = (Resolve-Path -LiteralPath $AppPath).Path
 $appDirectory = Split-Path -Parent $app
-foreach ($library in @('NAudio.Core.dll','NAudio.Wasapi.dll','WindowsSourceSwitcher.WindowsShared.dll')) {
+foreach ($library in @('NAudio.Core.dll','NAudio.Wasapi.dll','Cadence.WindowsShared.dll')) {
     Add-Type -Path (Join-Path $appDirectory $library)
 }
 $process = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($app)) -ErrorAction Stop |
     Where-Object { $_.Path -eq $app } | Select-Object -First 1
 if (-not $process) { throw 'The specified tray app is not running.' }
 $controller = [WindowsLosslessSwitcher.Services.CoreAudioEndpointController]::new()
-$settingsFile = Join-Path $env:APPDATA 'DX5SourceSwitcher\settings.json'
+$settingsFile = Join-Path $env:APPDATA 'Cadence\settings.json'
+if (!(Test-Path -LiteralPath $settingsFile)) { $settingsFile = Join-Path $env:APPDATA 'DX5SourceSwitcher\settings.json' }
 $settings = Get-Content -Raw -LiteralPath $settingsFile | ConvertFrom-Json
 if ($settings.SelectedSourceDisplayName -ne $SourceName) {
     throw 'The named source must already be the selected master before this test.'

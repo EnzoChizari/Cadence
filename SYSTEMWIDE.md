@@ -1,15 +1,15 @@
-Current patch **0.10.3**: short-window navigation stays reachable with adaptive spacing, a hidden footer when constrained, and keyboard/focus scrolling. Reliability checks cover actual native session creation/closure and already-playing subscription; resource observations retain their measured limits.
+Historical notes for **0.10.3**. short-window navigation stays reachable with adaptive spacing, a hidden footer when constrained, and keyboard/focus scrolling. Reliability checks cover actual native session creation/closure and already-playing subscription; resource observations retain their measured limits.
 
-# DX5 Source Switcher 0.10.3 — architecture and audio evidence
+# Cadence architecture and audio evidence
 
-This GPL-3.0-or-later extension uses WindowsLosslessSwitcher as its foundation while keeping a separate host. The original application lives in `src/`; the shared controller lives in `systemwide/WindowsSourceSwitcher.Tray`. Build from [systemwide/README.md](systemwide/README.md) and run `WindowsSourceSwitcher.Tray.exe`. Current usage and limits are in [PORTABLE_README.md](PORTABLE_README.md).
+This GPL-3.0-or-later extension uses WindowsLosslessSwitcher as its foundation while keeping a separate host. The original application lives in `src/`; the shared controller lives in `systemwide/Cadence.Tray`. Build from [systemwide/README.md](systemwide/README.md) and run `Cadence.Tray.exe`. Current usage and limits are in [PORTABLE_README.md](PORTABLE_README.md).
 
 ## Components
 
 | Component | Responsibility |
 | --- | --- |
-| WindowsSourceSwitcher.Core | Persistent settings, source identities and deterministic rate/priority decisions without Windows audio writes. |
-| WindowsSourceSwitcher.WindowsShared | Reuses selected upstream endpoint format/capability and Apple metadata services; retains their notices/license. |
+| Cadence.Core | Persistent settings, source identities and deterministic rate/priority decisions without Windows audio writes. |
+| Cadence.WindowsShared | Reuses selected upstream endpoint format/capability and Apple metadata services; retains their notices/license. |
 | TrayContext | Serializes refreshes and policy application, owns device/session/playback/stream monitors, validates epochs before writes and bounds recovery work. |
 | SourcePopup and section views | Native WinForms source selection, mixer, settings, diagnostics and tray lifecycle. Presentation never independently changes Windows audio. |
 | Audio session enumeration/control | Resolves endpoint/session/process identities, reads peak/volume/mute and permits explicit writes only for verified current ownership. |
@@ -44,31 +44,22 @@ The charcoal sidebar/card UI remains native WinForms. Orange sliders preserve na
 
 See [implementation report](IMPLEMENTATION_REPORT.md), [current roadmap](DEVELOPMENT_ROADMAP.md), [changed files](research/CHANGED_FILES_0.10.3.txt) and [measured tests](research/VALIDATION_0.10.3_2026-11-02.md). Physical listening, USB unplug/replug, actual PC sleep/resume, future sign-in, all DPI/display combinations and unbounded resource behavior remain separate from software fixture results. Browser/web integration, profiles, Rust and PEQ are excluded. No Windows OS DLL or TOPPING driver is replaced.
 
-## Private releases and versioning
+## Windows releases
 
-The portable Windows x64 build checks the private GitHub release feed once at launch. Settings > Updates allows another check or an explicit install. The app checks the asset size and GitHub SHA-256 digest, stages the complete bundle, then restarts from the same path. Use a dedicated folder for the extracted app. Keep Windows settings and any personal files outside that folder.
+GitHub Actions tests the Cadence core and tray on pushes to main. For a new version it builds and verifies the Windows x64 ZIPs, includes source from the release commit, and publishes the release on GitHub.
 
-Use vX.Y.Z with a patch increment for fixes and a minor increment for feature releases. Set the new version in the tray project and commit the reviewed changes. In the canonical Windows checkout, the post-commit hook uploads commits from `codex/source-switcher` to private main. If a push fails, the commit stays local. Resolve the cause and run `./tools/git-hooks/Push-PrivateMain.ps1` to retry.
+Cadence-win-x64.zip bundles the runtime. Cadence-Lite-win-x64.zip uses the installed .NET 8 Desktop Runtime and prefers Lite updates. The two compatibility archives carry the filenames and assembly identity checked by updaters through v1.5.6. New installations use the Cadence packages. An upgrade keeps the previous launcher alias only where an existing shortcut might depend on it.
 
-On each push to private main, GitHub Actions runs the core, tray, and Helium tests and builds both Windows x64 packages. For a new version the workflow includes the tested source and verifies each uploaded ZIP before publishing.
+For a manual fallback, set the tray project version and add release notes to CHANGELOG.md. From the committed main revision, run these commands in PowerShell 7 with the .NET 8 SDK and Git Credential Manager.
 
-The self-contained package is `Cadence-vX.Y.Z-win-x64.zip`. The identical `SourceSwitcher` download supports older updaters. The smaller `Cadence-vX.Y.Z-win-x64-lite.zip` uses the installed x64 .NET 8 Desktop Runtime. Lite checks prefer that asset and fall back to the self-contained package if needed. Both editions use a console launcher in `browser-helper` that loads the managed entry point and runtime configuration from the parent folder.
-
-For a manual release fallback, use a fresh build and package directory. From PowerShell 7 on Windows with the .NET SDK, run:
-
-```powershell
-$version = ([xml](Get-Content systemwide/WindowsSourceSwitcher.Tray/WindowsSourceSwitcher.Tray.csproj -Raw)).Project.PropertyGroup.Version
-$portable = "C:/release/SourceSwitcher-$version-win-x64"
-./tools/Publish-Systemwide.ps1 -FriendDistribution -IncludeHelium -OutputDirectory $portable
-./tools/Publish-Systemwide.ps1 -FriendDistribution -IncludeHelium -FrameworkDependent -OutputDirectory "C:/release/Cadence-$version-win-x64-lite"
-./tools/Publish-PrivateRelease.ps1 -PortableDirectory $portable -PackageDirectory C:/release
-```
-
-The release script uses the Git Credential Manager sign-in, includes corresponding source from the pushed revision, and verifies the uploaded archive before it publishes the draft. See START HERE.txt for private update access on another PC.
+~~~powershell
+./tools/Build-CadenceRelease.ps1 -PackageDirectory C:/release
+./tools/Publish-PrivateRelease.ps1 -PackageDirectory C:/release
+~~~
 
 ## Bit depth and output capabilities
 
-Settings > Rate detection includes **Follow source bit depth (experimental)**, off by default. It uses the precision of unambiguous integer WASAPI PCM or a linked Helium tab's supported integer WAV or FLAC header. Apple Music's catalog estimate can raise the output depth when supported. Auto keeps the higher depth when a later Apple Music track has a lower estimate. The Windows stream alone leaves depth unchanged for Apple Music, Spotify, VLC, Fooyin, browsers, and floating-point PCM. Manual sample rates keep the current depth unless a manual depth is set or a fresh Fooyin Now Playing report supplies the track depth. For other automatic depth evidence, the controller chooses the exact source depth if available, then the smallest supported higher depth, then the highest supported lower depth at the same sample rate and channel count. An unsupported rate leaves the format unchanged.
+Settings > Rate detection includes **Follow source bit depth (experimental)**, off by default. It uses the precision of unambiguous integer WASAPI PCM. Apple Music's catalog estimate can raise the output depth when supported. Auto keeps the higher depth when a later Apple Music track has a lower estimate. The Windows stream alone leaves depth unchanged for Apple Music, Spotify, VLC, Fooyin, browsers, and floating-point PCM. Manual sample rates keep the current depth unless a manual depth is set or a fresh Fooyin Now Playing report supplies the track depth. For other automatic depth evidence, the controller chooses the exact source depth if available, then the smallest supported higher depth, then the highest supported lower depth at the same sample rate and channel count. An unsupported rate leaves the format unchanged.
 
 Settings > Output capabilities shows the highest PCM rate Windows reports for each depth at the output's current channel count. The probes cover standard rates from 8 to 768 kHz. Windows must still accept and confirm a shared-mode format change. These readings describe Windows and the driver, and cannot verify native track precision or bit-perfect DAC playback.
 

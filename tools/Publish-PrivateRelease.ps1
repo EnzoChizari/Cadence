@@ -1,26 +1,32 @@
 # Requires PowerShell 7. Local publishing uses Git Credential Manager.
 param(
-    [Parameter(Mandatory)][string]$PortableDirectory,
     [Parameter(Mandatory)][string]$PackageDirectory,
     [switch]$FromActions
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$slug = 'EnzoChizari/source-switcher'
+$slug = 'EnzoChizari/Cadence'
 $api = "https://api.github.com/repos/$slug"
-$project = Join-Path $repo 'systemwide/WindowsSourceSwitcher.Tray/WindowsSourceSwitcher.Tray.csproj'
+$project = Join-Path $repo 'systemwide/Cadence.Tray/Cadence.Tray.csproj'
 $version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version | Where-Object { $_ }
 if ($version -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Expected a three-part application version.' }
-$prefix = "SourceSwitcher-$version-win-x64"
-$portable = (Resolve-Path -LiteralPath $PortableDirectory).Path
+$prefix = "Cadence-$version-win-x64"
 $packageRoot = (Resolve-Path -LiteralPath $PackageDirectory).Path
-if ([IO.Path]::GetFileName($portable) -cne $prefix -or
-    (Get-Content -LiteralPath (Join-Path $portable 'source-switcher-portable.txt') -Raw) -cne $version) {
+$portable = Join-Path $packageRoot $prefix
+if ((Get-Content -LiteralPath (Join-Path $portable 'cadence-portable.txt') -Raw) -cne $version) {
     throw "Use the complete friend distribution in a folder named $prefix."
 }
 $lite = Join-Path $packageRoot "Cadence-$version-win-x64-lite"
-if ((Get-Content -LiteralPath (Join-Path $lite 'source-switcher-portable.txt') -Raw) -cne $version) {
+if ((Get-Content -LiteralPath (Join-Path $lite 'cadence-portable.txt') -Raw) -cne $version) {
     throw "Use the matching Lite distribution in $lite."
+}
+
+$oldStandard = Join-Path $packageRoot "legacy/SourceSwitcher-$version-win-x64"
+$oldLite = Join-Path $packageRoot "legacy/Cadence-$version-win-x64-lite"
+foreach ($directory in $oldStandard, $oldLite) {
+    if ((Get-Content -LiteralPath (Join-Path $directory 'source-switcher-portable.txt') -Raw) -cne $version) {
+        throw "Missing matching updater package in $directory."
+    }
 }
 
 if ($FromActions) {
@@ -53,10 +59,10 @@ if ($latest.tag_name -ceq $tag) {
 if ($latest.tag_name -cnotmatch '^v\d+\.\d+\.\d+$' -or [version]$version -le [version]$latest.tag_name.Substring(1)) {
     throw "The release version must be newer than $($latest.tag_name)."
 }
-$changelog = Join-Path $repo 'SOURCE_SWITCHER_CHANGELOG.md'
+$changelog = Join-Path $repo 'CHANGELOG.md'
 $notes = [regex]::Match((Get-Content -LiteralPath $changelog -Raw),
     "(?ms)^## $([regex]::Escape($tag))\r?\n(?<notes>.*?)(?=^## |\z)").Groups['notes'].Value.Trim()
-if (!$notes) { throw "Add release notes for $tag to SOURCE_SWITCHER_CHANGELOG.md." }
+if (!$notes) { throw "Add release notes for $tag to CHANGELOG.md." }
 $paths = @(git -C $repo ls-tree -r --name-only $commit)
 if ($LASTEXITCODE -ne 0) { throw 'The published commit is missing locally.' }
 $changed = @(git -C $repo diff --name-only $commit -- $paths)
@@ -80,14 +86,17 @@ function New-CadencePackage([string]$directory, [string]$name) {
     }
 }
 
-# Keep the original ZIP prefix and identical compatibility copy for existing updaters.
-$packageName = "Cadence-v$version-win-x64.zip"
-$liteName = "Cadence-v$version-win-x64-lite.zip"
+# Stable public links for fresh installs. Clients through 1.5.6 require the original
+# folder, launcher and assembly names, so publish their upgrade packages separately.
+$packageName = 'Cadence-win-x64.zip'
+$liteName = 'Cadence-Lite-win-x64.zip'
 $legacyName = "SourceSwitcher-v$version-win-x64.zip"
+$legacyLiteName = "Cadence-v$version-win-x64-lite.zip"
 $packages = [ordered]@{}
-$packages[$packageName] = New-CadencePackage $portable $packageName
 $packages[$liteName] = New-CadencePackage $lite $liteName
-$packages[$legacyName] = $packages[$packageName]
+$packages[$packageName] = New-CadencePackage $portable $packageName
+$packages[$legacyName] = New-CadencePackage $oldStandard $legacyName
+$packages[$legacyLiteName] = New-CadencePackage $oldLite $legacyLiteName
 $draft = @{ tag_name = $tag; target_commitish = $commit; name = "Cadence $tag"; draft = $true;
     prerelease = $false; body = $notes }
 $releases = Invoke-RestMethod "$api/releases?per_page=100" -Headers $headers -TimeoutSec 30
@@ -110,7 +119,8 @@ foreach ($assetName in $packages.Keys) {
     }
     if (!$asset) {
         $upload = "https://uploads.github.com/repos/$slug/releases/$($release.id)/assets?name=$assetName"
-        if ($assetName -ceq $legacyName) { $upload += '&label=Compatibility%20copy%20for%20older%20updaters' }
+        if ($assetName -ceq $legacyName) { $upload += '&label=Cadence%20update%20for%20older%20installations' }
+        if ($assetName -ceq $legacyLiteName) { $upload += '&label=Cadence%20Lite%20update%20for%201.5.6' }
         $asset = Invoke-RestMethod $upload -Method Post -Headers $headers -InFile $package -ContentType 'application/zip' -TimeoutSec 300
     }
     if ($asset.name -cne $assetName -or $asset.state -ne 'uploaded' -or $asset.size -ne $packageBytes -or $asset.digest -ne $digest) {

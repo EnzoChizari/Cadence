@@ -1,21 +1,21 @@
 # Cadence
 
-Cadence was previously called Source Switcher. Existing installations can update from **Settings → Check for updates**. Your settings, startup task and browser connection carry over.
-
 **Choose which Windows app drives the sample rate of your DAC or playback device.**
 
 Cadence lives in the Windows notification area. Choose a playback device and a source app, then follow the app's observed sample rate or set a rate yourself. If you regularly move between a music player, a video player, and other desktop apps, you can set priorities so the source changes with your listening.
 
-[Download](https://github.com/EnzoChizari/source-switcher/releases) · [Quick start](#quick-start) · [Install the Chrome extension](#install-the-chrome-extension) · [How switching works](#how-switching-works) · [Troubleshooting](#troubleshooting) · [Changelog](SOURCE_SWITCHER_CHANGELOG.md)
+[Download](https://github.com/EnzoChizari/Cadence/releases) · [Quick start](#quick-start) · [How switching works](#how-switching-works) · [Troubleshooting](#troubleshooting) · [Changelog](CHANGELOG.md)
 
 ## Quick start
 
-Choose one Windows x64 ZIP. Both include the same features and browser extension.
+Choose one Windows x64 ZIP. Both editions have the same audio features.
 
-- **Cadence** includes the .NET desktop runtime. Choose this if you're unsure or need an offline installation.
-- **Cadence Lite** (the smaller `-lite.zip` download) uses an existing .NET 8 Desktop Runtime for Windows x64. To check, run `dotnet --list-runtimes` and look for `Microsoft.WindowsDesktop.App 8.0.x` in the x64 installation. Lite prefers the smaller download for future updates.
+| Download | What you need |
+| --- | --- |
+| **[Cadence Lite · about 12 MB](https://github.com/EnzoChizari/Cadence/releases/latest/download/Cadence-Lite-win-x64.zip)** | The .NET 8 Desktop Runtime for Windows x64 already installed. |
+| **[Cadence · about 80 MB](https://github.com/EnzoChizari/Cadence/releases/latest/download/Cadence-win-x64.zip)** | Everything is bundled. Choose this if you're unsure. |
 
-1. Download your ZIP from [GitHub Releases](https://github.com/EnzoChizari/source-switcher/releases/latest) and extract it into a fresh folder. The regular ZIP keeps the SourceSwitcher folder name for older updaters. Keep the two builds in separate folders.
+1. Extract the entire ZIP to a new folder. If you already use Cadence, choose **Settings → Check for updates** to keep your install location and startup shortcuts.
 2. Run `Cadence.exe` and click its icon in the Windows notification area. Check the hidden-icons menu if you don't see it.
 3. In **Sources**, choose the DAC or playback device you want Cadence to control.
 4. Start playback in a source app, select its row in **Sources** and click **Set master**. Double-clicking the row or pressing Enter also works. The master is the app whose format drives the selected output.
@@ -24,16 +24,7 @@ Choose one Windows x64 ZIP. Both include the same features and browser extension
 Hover over the tray icon to see the selected master, bit depth and sample rate. Right-click for **Choose master**, **Release master**, switching controls and GitHub updates. To start it automatically, check **Start with Windows**.
 It starts minimized when you sign in. Uncheck the same item to disable automatic startup.
 
-## Install the Chrome extension
-
-1. In Cadence, open **Settings → Browser integration**. Enable **Browser tab integration** and click **Register browser helper**.
-2. In Chrome or Helium, open `chrome://extensions` and turn on **Developer mode**. Click **Load unpacked** and select `browser/chromium` inside the extracted Cadence folder.
-3. On the tab you want to use, open **Cadence Tab Link** from the browser's Extensions menu. Click **Follow this tab**, or enable **Automatically follow the active tab**. Start playback and double-click your browser (which may be listed as `chrome`) in **Sources**.
-4. To test the link, choose **Open PCM playback demo** in the extension. Follow the demo tab and play one test at a time.
-
-After an app update, click **Reload** on the extension's card at `chrome://extensions` and reopen the media tab. Register the helper again if you move the app. On a new website, open the extension once to grant temporary access. Unsupported players can use the Windows stream rate when available. [Extension details](browser/chromium/README.md)
-
-For earlier stream detection, click **Improve detection on this site**, approve the browser prompt, and reload the player once. **Early detection on all websites** also covers permitted embedded players, such as Kodik inside Animelib, without granting each player site separately. This captures supported streaming headers before Follow; it cannot expose every browser decoder or protected stream. Revoke permissions from the extension details page and reload open players.
+Browsers appear as regular Windows audio sources. Cadence follows the PCM stream submitted to Windows for the app as a whole.
 
 ## Choose a switching mode
 
@@ -59,11 +50,10 @@ For earlier stream detection, click **Improve detection on this site**, approve 
 | Source | What Auto depth follows |
 | --- | --- |
 | Apple Music | Depth from the open Lossless details or, when unavailable, an enabled catalog estimate. The output must support it. |
-| Chrome and Helium | Integer depth from a supported WAV or native FLAC header in the linked tab. |
 | Fooyin with Now Playing export | The active track's reported rate and depth. |
 | Games and other apps with a clear integer stream | The PCM precision submitted to Windows. |
 | Spotify desktop | The 16- or 24-bit lossless depth shown in the open File quality card. |
-| VLC, browser media without depth, and floating-point streams | Keeps the current output depth when track precision is unavailable. |
+| VLC, browsers, and floating-point streams | Keeps the current output depth when track precision is unavailable. |
 
 For Apple Music, enable **Use Apple Music track format (catalog fallback)**. **Read Apple Music Lossless details automatically** briefly opens and closes its own panel while Apple Music is in front. It can identify a selected track while playback is paused, and waits for playback readiness before applying automatic format changes. You can also open the panel yourself. Cadence associates supported ALAC labels with the current title, artist, and album. When a new track starts with Apple Music in the background or minimized, the app can use its catalog estimate until the player report becomes available. **Follow source bit depth (experimental)** enables depth changes when supported. A label with only a sample rate supplies no track depth. Automatic handoffs hold the current output format while Apple Music is playing through it.
 
@@ -111,10 +101,10 @@ Cadence controls the Windows shared-mode output format. The format shown in Diag
 Install the .NET 8 SDK on Windows. Open [Cadence.sln](systemwide/Cadence.sln) in Visual Studio or run the tray project from the repository root.
 
 ```powershell
-dotnet run --project .\systemwide\WindowsSourceSwitcher.Tray
+dotnet run --project .\systemwide\Cadence.Tray
 ```
 
-The [contribution guide](CONTRIBUTING.md) covers the test commands and what to include in bug reports. Check the [security policy](SECURITY.md) for private vulnerability reporting and the [changelog](SOURCE_SWITCHER_CHANGELOG.md) for release history.
+The [contribution guide](CONTRIBUTING.md) covers the test commands and what to include in bug reports. Check the [security policy](SECURITY.md) for private vulnerability reporting and the [changelog](CHANGELOG.md) for release history.
 
 ## Credits and license
 

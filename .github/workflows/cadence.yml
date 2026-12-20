@@ -1,0 +1,44 @@
+name: Cadence Windows release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cadence-windows-release
+  queue: max
+
+jobs:
+  release:
+    if: github.repository == 'EnzoChizari/Cadence' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Run Windows tests
+        run: |
+          dotnet test tests/Cadence.Core.Tests -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Cadence.Tray.Tests -c Release --nologo
+          exit $LASTEXITCODE
+      - name: Build self-contained and Lite Windows x64 packages
+        run: |
+          $packageDirectory = Join-Path $env:RUNNER_TEMP 'cadence-release'
+          ./tools/Build-CadenceRelease.ps1 -PackageDirectory $packageDirectory
+          "PACKAGE_DIRECTORY=$packageDirectory" >> $env:GITHUB_ENV
+      - name: Publish verified release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./tools/Publish-PrivateRelease.ps1 -FromActions -PackageDirectory $env:PACKAGE_DIRECTORY

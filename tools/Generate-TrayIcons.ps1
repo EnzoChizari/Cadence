@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
-$destination=Join-Path $PSScriptRoot '../systemwide/WindowsSourceSwitcher.Tray/Assets'
+$destination=Join-Path $PSScriptRoot '../systemwide/Cadence.Tray/Assets'
 [IO.Directory]::CreateDirectory($destination)|Out-Null
 foreach($variant in @('White','Black')) {
  $frames=[Collections.Generic.List[byte[]]]::new()

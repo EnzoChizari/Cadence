@@ -155,7 +155,7 @@ The GitHub owner and repository are embedded in the assembly at build time via `
 ## Running Tests
 
 ```powershell
-dotnet test .\tests\WindowsLosslessSwitcher.Tests\WindowsLosslessSwitcher.Tests.csproj
+dotnet test .\tests\Cadence.Upstream.Tests\Cadence.Upstream.Tests.csproj
 ```
 
 The test suite uses xUnit. Tests that need to control timing or inject dependencies use the `internal` constructors exposed by `[assembly: InternalsVisibleTo("WindowsLosslessSwitcher.Tests")]` in `src/Properties/AssemblyInfo.cs`.

@@ -3,17 +3,17 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.Core", "WindowsSourceSwitcher.Core\WindowsSourceSwitcher.Core.csproj", "{86AD875E-8A51-4DEF-8982-FDA7BDBBFD86}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.Core", "Cadence.Core\Cadence.Core.csproj", "{86AD875E-8A51-4DEF-8982-FDA7BDBBFD86}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence", "WindowsSourceSwitcher.Tray\WindowsSourceSwitcher.Tray.csproj", "{C52C49E6-4D63-4056-8F6F-25327EFD5886}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence", "Cadence.Tray\Cadence.Tray.csproj", "{C52C49E6-4D63-4056-8F6F-25327EFD5886}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.Core.Tests", "..\tests\WindowsSourceSwitcher.Core.Tests\WindowsSourceSwitcher.Core.Tests.csproj", "{354C248E-0FF2-4E25-906C-4485E315EC0E}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.Core.Tests", "..\tests\Cadence.Core.Tests\Cadence.Core.Tests.csproj", "{354C248E-0FF2-4E25-906C-4485E315EC0E}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WindowsLosslessSwitcher.Tests", "..\tests\WindowsLosslessSwitcher.Tests\WindowsLosslessSwitcher.Tests.csproj", "{6DF7DDB1-39AD-4296-99BA-CDAE1564D096}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.Upstream.Tests", "..\tests\Cadence.Upstream.Tests\Cadence.Upstream.Tests.csproj", "{6DF7DDB1-39AD-4296-99BA-CDAE1564D096}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.Tray.Tests", "..\tests\WindowsSourceSwitcher.Tray.Tests\WindowsSourceSwitcher.Tray.Tests.csproj", "{9D47F07F-8187-4CE6-9D9B-B9474C89B4EA}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.Tray.Tests", "..\tests\Cadence.Tray.Tests\Cadence.Tray.Tests.csproj", "{9D47F07F-8187-4CE6-9D9B-B9474C89B4EA}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.WindowsShared", "WindowsSourceSwitcher.WindowsShared\WindowsSourceSwitcher.WindowsShared.csproj", "{674843BF-D0E6-484C-9E37-99251BCC4DEA}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadence.WindowsShared", "Cadence.WindowsShared\Cadence.WindowsShared.csproj", "{674843BF-D0E6-484C-9E37-99251BCC4DEA}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

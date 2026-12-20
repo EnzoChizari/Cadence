@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Cadence.Tray</RootNamespace>
+    <AssemblyName>Cadence.Tray</AssemblyName>
+    <!-- Earlier clients check the assembly identity before they can run the new updater. -->
+    <AssemblyName Condition="'$(LegacyUpdater)' == 'true'">WindowsSourceSwitcher.Tray</AssemblyName>
+    <Version>1.6.0</Version>
+    <ApplicationIcon>Assets/TrayMixerBlack.ico</ApplicationIcon>
+    <Product>Cadence</Product>
+    <AssemblyTitle>Cadence</AssemblyTitle>
+    <Description>Cadence follows the selected app's audio format on a Windows playback device.</Description>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <RuntimeHostConfigurationOption Include="Cadence.Lite" Value="true" Condition="'$(FriendDistribution)' == 'true' and '$(SelfContained)' == 'false'" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <EmbeddedResource Include="Assets/TrayMixer*.ico" />
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.8" />
+    <ProjectReference Include="../Cadence.Core/Cadence.Core.csproj" />
+    <ProjectReference Include="../Cadence.WindowsShared/Cadence.WindowsShared.csproj" />
+    <None Include="../../LICENSE" Link="LICENSE" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../notices/TraceEvent-LICENSE.txt" Link="notices/TraceEvent-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../FRIEND_START_HERE.txt" Condition="'$(FriendDistribution)' == 'true'" Link="START HERE.txt" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(FriendDistribution)' != 'true'">
+    <None Include="../../SYSTEMWIDE.md" Link="SYSTEMWIDE.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../PERFORMANCE.md" Link="PERFORMANCE.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../PORTABLE_README.md" Link="START_HERE.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../IMPLEMENTATION_REPORT.md" Link="IMPLEMENTATION_REPORT.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../DEVELOPMENT_ROADMAP.md" Link="DEVELOPMENT_ROADMAP.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../tools/Measure-ProcessResources.ps1" Link="tools/Measure-ProcessResources.ps1" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../tools/Verify-RefreshRetention.ps1" Link="tools/Verify-RefreshRetention.ps1" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../research/**/*" Exclude="../../research/**/bin/**;../../research/**/obj/**" Link="research/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../README.md" Link="systemwide/README.md" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
+

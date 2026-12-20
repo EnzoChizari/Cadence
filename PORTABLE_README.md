@@ -1,13 +1,13 @@
 Current patch **0.10.3**: short-window navigation stays reachable with adaptive spacing, a hidden footer when constrained, and keyboard/focus scrolling. Reliability checks cover actual native session creation/closure and already-playing subscription; resource observations retain their measured limits.
 
-# DX5 Source Switcher 0.10.3
+# Cadence 0.10.3
 
 A Windows shared-mode audio controller with Sources, Mixer, Controls and Diagnostics. The dark sidebar and card layout follows the owner's SCSkiller reference; volume sliders use a thin orange track and round orange thumb.
 
 ## Run
 
-1. Exit older DX5 instances. Extract the complete portable folder and run `WindowsSourceSwitcher.Tray.exe`. The self-contained build includes .NET. The framework-dependent build requires .NET 8 Desktop Runtime x64. Automatic WASAPI tracing requires administrator elevation or suitable ETW rights.
-2. Left-click the monochrome tray icon once. In Sources, choose the TOPPING output and the application that controls its rate. Changes save under `%APPDATA%/DX5SourceSwitcher`.
+1. Exit older Cadence instances. Extract the complete portable folder and run `Cadence.Tray.exe`. The self-contained build includes .NET. The framework-dependent build requires .NET 8 Desktop Runtime x64. Automatic WASAPI tracing requires administrator elevation or suitable ETW rights.
+2. Left-click the monochrome tray icon once. In Sources, choose the TOPPING output and the application that controls its rate. Changes save under `%APPDATA%/Cadence`.
 3. Choose Auto or a saved per-app manual rate. Unknown, stale, conflicting or unsupported observations hold the last confirmed output. Refresh/retry refreshes already-open streams while retaining a healthy continuous observer. ShareX is excluded.
 4. Use the star and Pin beside the master to save separate favorites and pins. Closed apps remain selectable without being launched. Ordinary restarts preserve their executable identity; moving/reinstalling apps can require reselection.
 

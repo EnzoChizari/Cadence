@@ -2,7 +2,7 @@
 
 Normal-use targets are approximately 100–150 MiB total process working set and 0–0.5% whole-machine CPU. These are measurement targets, not hard memory limits or guarantees on every PC. Updates, device probing and first-use player integrations can have higher transient costs.
 
-The v1.4.0 release uses .NET's supported `System.GC.ConserveMemory=5` setting. Detector deadlines, audio evidence checks and mixer cadence stay unchanged. It does not impose a hard heap cap, periodically force garbage collection, trim the Windows working set, change process priority, or reduce sample-rate checks to meet a display number. Microsoft's [runtime guidance](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#conserve-memory) explains the possible tradeoff of more collections and longer pauses; this setting was selected after functional, UI and live browser checks.
+These measurements predate the removal of tab integration in v1.6.0. The v1.4.0 release uses .NET's supported `System.GC.ConserveMemory=5` setting. Detector deadlines, audio evidence checks and mixer cadence stay unchanged. It does not impose a hard heap cap, periodically force garbage collection, trim the Windows working set, change process priority, or reduce sample-rate checks to meet a display number. Microsoft's [runtime guidance](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#conserve-memory) explains the possible tradeoff of more collections and longer pauses; this setting was selected after functional, UI and live browser checks.
 
 Changes:
 
@@ -27,4 +27,4 @@ The UI stress scenario's p99 50 ms timer interval was 79 ms. This measures its U
 
 An earlier 234 MiB sample had more optional components loaded and is not an identical before/after workload. Memory conservation saved only about 1 MiB in the UI-only scenario (p99 timer interval still about 79 ms), but the live browser and subsequent stream-burst workload retained less memory. A default-GC process reached about 168 MiB after the burst; the memory-conservation candidate stayed near 138 MiB. These bounded runs have different histories and do not establish a universal percentage reduction or a memory ceiling.
 
-From the source checkout, use `tools/Measure-ProcessResources.ps1 -Executable <full-exe-path> -ReportPath <new-json-file> -Seconds 120` for a longer read-only check. Reports distinguish working set from private committed bytes. Resource results do not establish correctness by themselves: observer health, format detection, browser integration and shutdown/restart behavior must also pass.
+From the source checkout, use `tools/Measure-ProcessResources.ps1 -Executable <full-exe-path> -ReportPath <new-json-file> -Seconds 120` for a longer read-only check. Reports distinguish working set from private committed bytes. Resource results do not establish correctness by themselves: observer health, format detection, and shutdown/restart behavior must also pass.
