@@ -1,5 +1,9 @@
 # Cadence changelog
 
+## v1.5.5
+
+- Fixed a duplicate Discord row after updates. When the new Discord version opens an audio session, Cadence moves your pin, favorite, master selection and manual format settings to that version.
+
 ## v1.5.4
 
 - Fooyin can now follow track depth while using a manual sample rate. An active Fooyin session with a manual depth and no detected rate keeps the current output rate.

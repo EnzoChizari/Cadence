@@ -1057,6 +1057,16 @@ internal sealed class TrayContext : ApplicationContext
             var censusMs = System.Diagnostics.Stopwatch.GetElapsedTime(censusStarted).TotalMilliseconds;
             if (censusMs >= 250) Log($"Audio refresh timing: device/session census {censusMs:0} ms (capabilities forced={force}).", "Timing");
             _snapshot = snapshot;
+            if (captureSources && !_diagnosticsMode && snapshot.TargetAvailable && snapshot.Error is null
+                && DiscordUpdate.Find(snapshot.Sources) is { } update)
+            {
+                if (update.Replaces(_settings.SelectedSourceKey))
+                {
+                    ChangeMasterAutomatically(() => { update.Apply(_settings); InvalidateObservation(); });
+                    return;
+                }
+                if (update.Apply(_settings)) _saveTask = SaveAsync();
+            }
             if (!snapshot.TargetAvailable || snapshot.Error is not null || snapshot.Current is null || snapshot.Mix is null)
             {
                 _candidateKey = null;
